@@ -33,8 +33,24 @@ describe('Loadline Fresh Foundation (Users Traffic)', () => {
     expect(res.summary.validationState).toBe('pass');
   });
 
-  it('starts cleanly with only Users on the fresh template', () => {
-    const fresh = STARTER_TEMPLATES[0];
+  it('loads the URL Shortener blueprint and propagates live traffic cleanly across every tier', () => {
+    const urlShortener = STARTER_TEMPLATES.find((t) => t.id === 'url-shortener')!;
+    expect(urlShortener).toBeDefined();
+    expect(urlShortener.nodes).toHaveLength(1);
+    expect(urlShortener.annotations.length).toBeGreaterThan(10);
+    const res = runSimulation(urlShortener.nodes, urlShortener.edges, baseScenario);
+    expect(res.summary.validationState).toBe('pass');
+    expect(res.edgeFlows['e-users-gw'].totalRps).toBeGreaterThan(0);
+    expect(res.edgeFlows['e-gw-read'].totalRps).toBeGreaterThan(0);
+    expect(res.edgeFlows['e-read-redis'].totalRps).toBeGreaterThan(0);
+    expect(res.edgeFlows['e-kafka-analytics'].totalRps).toBeGreaterThan(0);
+    expect(res.edgeFlows['e-write-db'].totalRps).toBeGreaterThan(0);
+    // Annotation note callouts must remain idle (0 traffic)
+    expect(res.edgeFlows['e-note-cache'].totalRps).toBe(0);
+  });
+
+  it('starts cleanly with only Users on the Fresh Canvas template', () => {
+    const fresh = STARTER_TEMPLATES.find((t) => t.id === 'fresh-users')!;
     expect(fresh.nodes).toHaveLength(1);
     expect(fresh.nodes[0].type).toBe('traffic');
     const res = runSimulation(fresh.nodes, fresh.edges, baseScenario);
