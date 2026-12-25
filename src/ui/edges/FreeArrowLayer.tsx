@@ -20,9 +20,9 @@ import { useAppStore } from '../../store/useAppStore';
 import { isPointInsideNode, resolveArrowEndpoints } from './floatingEdgeMath';
 
 const FONT_CLASS: Record<NotesFont, string> = {
-  hand: 'notes-font-hand !text-[15px] !leading-tight',
-  sans: 'text-[11.5px] font-medium leading-tight',
-  mono: 'font-mono-num text-[10.5px] font-medium leading-tight',
+  hand: 'notes-font-hand !text-[11.5px] !leading-none',
+  sans: 'text-[9.5px] font-medium leading-none',
+  mono: 'font-mono-num text-[9px] font-medium leading-none',
 };
 
 /**
@@ -570,14 +570,17 @@ export function FreeArrowLayer() {
                 </>
               )}
 
-              {/* Label (double-click arrow to write; gently lifts above 3rd dot when selected) */}
+              {/* Label (scales smoothly with canvas zoom so it NEVER looks huge when zoomed out!) */}
               {(isEditing || hasLabelPill) && (
                 <div
                   style={{
                     position: 'absolute',
                     left: lblScreenX,
-                    top: selected && !isEditing ? lblScreenY - 22 : lblScreenY,
-                    transform: 'translate(-50%, -50%)',
+                    top: selected && !isEditing ? lblScreenY - 18 : lblScreenY,
+                    transform: isEditing
+                      ? 'translate(-50%, -50%)'
+                      : `translate(-50%, -50%) scale(${viewport.zoom})`,
+                    transformOrigin: 'center center',
                     pointerEvents: 'auto',
                   }}
                 >
@@ -592,7 +595,7 @@ export function FreeArrowLayer() {
                         if (e.key === 'Enter' || e.key === 'Escape') setEditingEdgeId(null);
                       }}
                       placeholder="Write on arrow..."
-                      className={`min-w-[110px] max-w-[220px] text-center px-2.5 py-0.5 rounded-lg bg-white border-2 border-blue-500 text-slate-900 shadow-md focus:outline-none ${FONT_CLASS[labelFont]}`}
+                      className={`min-w-[96px] max-w-[200px] text-center px-2 py-0.5 rounded-md bg-white border-2 border-blue-500 text-slate-900 shadow-md focus:outline-none ${FONT_CLASS[labelFont]}`}
                     />
                   ) : (
                     <button
@@ -606,7 +609,7 @@ export function FreeArrowLayer() {
                         selectEdge(edge.id);
                         setEditingEdgeId(edge.id);
                       }}
-                      className={`px-2 py-0.5 rounded-full border shadow-xs transition cursor-pointer flex items-center gap-1.5 ${
+                      className={`px-1.5 py-0.5 rounded-full border shadow-2xs transition cursor-pointer flex items-center gap-1 whitespace-nowrap ${
                         selected
                           ? 'bg-white border-blue-500 text-slate-900 ring-2 ring-blue-500/20'
                           : status === 'failed'
@@ -617,7 +620,7 @@ export function FreeArrowLayer() {
                       {userLabel.trim() && <span className={FONT_CLASS[labelFont]}>{userLabel}</span>}
                       {kind === 'traffic' && totalRps > 0.01 && (
                         <span
-                          className={`text-[10px] font-mono-num ${
+                          className={`text-[8.5px] font-mono-num leading-none ${
                             status === 'failed' ? 'text-white/90' : 'text-slate-400'
                           }`}
                         >
