@@ -108,13 +108,35 @@ export function App() {
       }
     };
 
+    // Prevent macOS trackpad pinch-to-zoom from zooming the browser page chrome off-screen
+    // (React Flow still handles pinch-zoom inside the canvas seamlessly!)
+    const onWheelGuard = (e: WheelEvent) => {
+      if (e.ctrlKey || e.metaKey) {
+        const el = e.target as HTMLElement | null;
+        if (!el?.closest?.('.react-flow__renderer')) {
+          e.preventDefault();
+        }
+      }
+    };
+    const onGestureGuard = (e: Event) => {
+      e.preventDefault();
+    };
+
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('wheel', onWheelGuard, { passive: false });
+    window.addEventListener('gesturestart', onGestureGuard, { passive: false });
+    window.addEventListener('gesturechange', onGestureGuard, { passive: false });
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('wheel', onWheelGuard);
+      window.removeEventListener('gesturestart', onGestureGuard);
+      window.removeEventListener('gesturechange', onGestureGuard);
+    };
   }, [undo, redo, setActiveTool, setEditingAnnotationId, setEditingEdgeId]);
 
   return (
     <ReactFlowProvider>
-      <div className="h-screen w-screen flex flex-col overflow-hidden bg-[#F8FAFC]">
+      <div className="fixed inset-0 flex flex-col overflow-hidden bg-[#F8FAFC]">
         <TopBar canvasContainerRef={canvasContainerRef} />
 
         <div className="flex-1 flex min-h-0 relative overflow-hidden">
