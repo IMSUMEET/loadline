@@ -835,7 +835,7 @@ export function runSimulation(
   if (totalRps <= 0) {
     overallStatus = 'idle';
     validationState = 'idle';
-  } else if (failedNodes.length > 0 || errorRatePct >= 1) {
+  } else if (failedNodes.length > 0 || droppedRps > 0.01 || errorRatePct >= 1) {
     overallStatus = 'failed';
     validationState = 'fail';
   } else if (

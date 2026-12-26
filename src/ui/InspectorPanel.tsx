@@ -1135,12 +1135,32 @@ function LoadBalancerConfigView({
               const pct = totalBasisRps > 0.01 ? Math.round((rps / totalBasisRps) * 100) : 0;
               const isTargetDown = Boolean(targetNode?.isDown);
               const weight = Math.round(Number(edge.trafficWeight ?? 1));
+              const routeBadge = edge.routePath?.trim()
+                ? edge.routePath.trim()
+                : edge.trafficFilter === 'read'
+                  ? 'R'
+                  : edge.trafficFilter === 'write'
+                    ? 'W'
+                    : null;
 
               return (
                 <div key={edge.id} className="space-y-1.5">
                   <div className="flex items-center justify-between gap-2 text-[12px]">
-                    <span className="font-medium text-slate-800 truncate min-w-0 flex-1">
-                      {targetNode?.label ?? 'Target'}
+                    <span className="font-medium text-slate-800 truncate min-w-0 flex-1 flex items-center gap-1.5">
+                      <span className="truncate">{targetNode?.label ?? 'Target'}</span>
+                      {routeBadge && (
+                        <span
+                          className={`px-1.5 py-px rounded text-[9.5px] font-mono-num font-semibold shrink-0 ${
+                            routeBadge === 'R'
+                              ? 'bg-sky-50 text-sky-700'
+                              : routeBadge === 'W'
+                                ? 'bg-emerald-50 text-emerald-700'
+                                : 'bg-violet-50 text-violet-700'
+                          }`}
+                        >
+                          {routeBadge}
+                        </span>
+                      )}
                     </span>
                     <span className="font-mono-num text-[11px] shrink-0">
                       {isTargetDown && failoverOn ? (
@@ -1198,15 +1218,30 @@ function LoadBalancerConfigView({
               );
             })}
 
-            {unroutedRps > 0.01 && (
-              <div className="space-y-1 pt-2 border-t border-[#ECEEF2]">
-                <div className="flex items-center justify-between gap-2 text-[11.5px]">
-                  <span className="font-medium text-rose-700 truncate">Unrouted traffic</span>
-                  <span className="font-mono-num text-[11px] font-medium text-rose-600 shrink-0">
+            {(unroutedRps > 0.01 || (lbMetrics?.unroutedRoutes?.length ?? 0) > 0) && (
+              <div className="rounded-lg bg-rose-50/80 border border-rose-200/70 px-2.5 py-2 space-y-1">
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <span className="font-semibold text-rose-700 truncate">
+                    Unrouted / Dropped
+                  </span>
+                  <span className="font-mono-num text-[10.5px] font-semibold text-rose-600 shrink-0">
                     {unroutedPct}% ({formatTrafficRate(unroutedRps, displayUnit, false)})
                   </span>
                 </div>
-                <div className="h-[3px] w-full rounded-full bg-rose-100 overflow-hidden">
+                {lbMetrics?.unroutedRoutes?.map((r) => (
+                  <div
+                    key={`${r.method}-${r.path}`}
+                    className="flex items-center justify-between text-[10.5px] font-mono-num text-rose-800"
+                  >
+                    <span className="truncate">
+                      {r.method} {r.path}
+                    </span>
+                    <span className="font-medium shrink-0">
+                      {formatTrafficRate(r.rps, displayUnit, false)}
+                    </span>
+                  </div>
+                ))}
+                <div className="h-[3px] w-full rounded-full bg-rose-200/70 overflow-hidden">
                   <div
                     className="h-full bg-rose-500 transition-all duration-200"
                     style={{ width: `${Math.min(100, unroutedPct)}%` }}
@@ -2534,8 +2569,8 @@ export function InspectorPanel() {
 
       {/* 3. Scrollable Tab Body */}
       <div className="flex-1 overflow-y-auto">
-        {/* Inline contextual alerts (only when active) */}
-        {activeTab === 'configure' && incomingNormalSystemEdges.length > 0 && (
+        {/* Always-visible contextual alerts (never hidden behind Style / Notes tabs!) */}
+        {incomingNormalSystemEdges.length > 0 && (
           <div className="mx-4 mt-3.5 rounded-lg bg-amber-50 border border-amber-200/80 p-3 space-y-2">
             <div className="text-[11.5px] text-amber-900 leading-snug">
               <span className="font-semibold">No traffic flowing.</span> Incoming arrow is set to a plain Arrow.
@@ -2554,7 +2589,7 @@ export function InspectorPanel() {
           </div>
         )}
 
-        {activeTab === 'configure' && metrics?.failureReason && (
+        {metrics?.failureReason && (
           <div className="mx-4 mt-3.5 rounded-lg bg-rose-50/90 border border-rose-200/80 p-3 flex items-start gap-2">
             <OctagonX className="w-3.5 h-3.5 text-rose-600 shrink-0 mt-0.5" />
             <div className="text-[11.5px] text-rose-900 leading-snug">

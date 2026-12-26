@@ -101,11 +101,15 @@ export const SystemComponentNode = memo(function SystemComponentNode({
           </div>
         ) : (metrics?.droppedRps ?? 0) > 0.01 ? (
           <div
-            className="absolute -top-2 right-2 flex items-center gap-1 rounded-full bg-amber-600 px-2 py-0.5 text-[9.5px] font-bold text-white shadow-sm z-10"
+            className={`absolute -top-2 right-2 flex items-center gap-1 rounded-full px-2 py-0.5 text-[9.5px] font-bold text-white shadow-sm z-10 ${
+              (metrics?.unroutedRoutes?.length ?? 0) > 0 ? 'bg-rose-600' : 'bg-amber-600'
+            }`}
             title={metrics?.failureReason}
           >
             <OctagonX className="w-2.5 h-2.5" />
-            -{formatTrafficRate(metrics?.droppedRps ?? 0, displayUnit, false)}
+            {(metrics?.unroutedRoutes?.length ?? 0) > 0
+              ? `404 -${formatTrafficRate(metrics?.droppedRps ?? 0, displayUnit, false)}`
+              : `-${formatTrafficRate(metrics?.droppedRps ?? 0, displayUnit, false)}`}
           </div>
         ) : (metrics?.shedRps ?? 0) > 0.01 ? (
           <div

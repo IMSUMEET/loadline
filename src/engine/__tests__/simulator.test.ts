@@ -705,6 +705,12 @@ describe('Loadline Fresh Foundation (Users Traffic)', () => {
     expect(missingRoute.nodeMetrics['gw1'].droppedRps).toBeCloseTo(1000, 1);
     expect(missingRoute.nodeMetrics['gw1'].failureReason).toContain('/monitoring');
     expect(missingRoute.nodeMetrics['gw1'].unroutedRoutes).toHaveLength(1);
+    expect(missingRoute.summary.validationState).toBe('fail');
+    expect(
+      missingRoute.verdicts.some(
+        (v) => v.affectedNodeId === 'gw1' && v.title.includes('/monitoring')
+      )
+    ).toBe(true);
 
     // 3. Developer Rate Limiting (HTTP 429) caps 10k/s down to 5k/s cleanly!
     const rateLimited = runSimulation(

@@ -30,6 +30,7 @@ const SEVERITY_STYLE: Record<VerdictSeverity, string> = {
  */
 export function StatusPill() {
   const summary = useAppStore((s) => s.simulation.summary);
+  const nodeMetrics = useAppStore((s) => s.simulation.nodeMetrics);
   const verdicts = useAppStore((s) => s.simulation.verdicts);
   const focusNode = useAppStore((s) => s.focusNode);
   const [open, setOpen] = useState(false);
@@ -40,6 +41,18 @@ export function StatusPill() {
   const isFail = summary.validationState === 'fail';
   const isDegraded = summary.validationState === 'degraded';
 
+  // Pull exact unrouted route paths (e.g. "/notifications") if the primary issue is unrouted drops!
+  const primaryMetrics = summary.firstFailedNodeId
+    ? nodeMetrics[summary.firstFailedNodeId]
+    : undefined;
+  const unroutedPaths =
+    primaryMetrics?.unroutedRoutes && primaryMetrics.unroutedRoutes.length > 0
+      ? primaryMetrics.unroutedRoutes
+          .slice(0, 2)
+          .map((r) => r.path)
+          .join(', ')
+      : null;
+
   const pillClasses = isFail
     ? 'bg-rose-600 text-white border-rose-700 hover:bg-rose-700 shadow-lg shadow-rose-600/20'
     : isDegraded
@@ -49,9 +62,13 @@ export function StatusPill() {
   const label = isFail
     ? summary.failedNodeCount > 0
       ? `${summary.firstFailedNodeLabel ?? 'Component'} overloaded at ${rateText}`
-      : `${summary.firstFailedNodeLabel ?? 'Component'} dropping ${formatTrafficRate(summary.droppedRps, summary.displayUnit, false)} (${Math.round(summary.errorRatePct)}% unrouted)`
+      : unroutedPaths
+        ? `${summary.firstFailedNodeLabel ?? 'Component'} dropping ${unroutedPaths} (${formatTrafficRate(summary.droppedRps, summary.displayUnit, false)})`
+        : `${summary.firstFailedNodeLabel ?? 'Component'} dropping ${formatTrafficRate(summary.droppedRps, summary.displayUnit, false)} (${Math.round(summary.errorRatePct)}% unrouted)`
     : isDegraded
-      ? `Getting tight at ${rateText}`
+      ? unroutedPaths
+        ? `${summary.firstFailedNodeLabel ?? 'Component'} dropping ${unroutedPaths}`
+        : `Getting tight at ${rateText}`
       : `Handles ${rateText}`;
 
   return (
@@ -131,7 +148,14 @@ export function StatusPill() {
                 : 'bg-slate-100 text-slate-600'
             }`}
           >
-            {verdicts.length} {verdicts.length === 1 ? 'tip' : 'tips'}
+            {verdicts.length}{' '}
+            {isFail
+              ? verdicts.length === 1
+                ? 'issue'
+                : 'issues'
+              : verdicts.length === 1
+                ? 'tip'
+                : 'tips'}
           </span>
         )}
 
