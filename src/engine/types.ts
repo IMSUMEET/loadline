@@ -1,12 +1,40 @@
-export type ComponentType = 'traffic';
+export type ComponentType = 'traffic' | 'api_gateway' | 'load_balancer' | 'server' | 'cache' | 'database';
 
-export type ComponentCategory = 'traffic';
+export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'DELETE';
+
+export interface TrafficEndpoint {
+  id: string;
+  method: HttpMethod;
+  path: string; // e.g. '/read', '/write', '/monitoring'
+  sharePct: number; // relative traffic share %
+  color?: string; // packet & badge color hex
+}
+
+export interface RouteFlow {
+  method: HttpMethod;
+  path: string;
+  isWrite: boolean;
+  rps: number;
+  color?: string;
+}
+
+export type ComponentCategory = 'traffic' | 'network' | 'compute' | 'storage';
 
 export type AnnotationType = 'sticky_note' | 'shape' | 'text';
 
 export type ShapeVariant = 'rounded' | 'circle' | 'triangle' | 'diamond' | 'cloud';
 
 export type PastelColor = 'yellow' | 'pink' | 'mint' | 'sky' | 'peach' | 'lavender' | 'white';
+
+export type ComponentAccent =
+  | 'graphite'
+  | 'sky'
+  | 'emerald'
+  | 'amber'
+  | 'violet'
+  | 'rose'
+  | 'orange'
+  | 'teal';
 
 export type CanvasTool = 'select' | 'hand' | 'arrow' | 'sticky' | 'shape' | 'text';
 
@@ -24,7 +52,26 @@ export type HealthStatus = 'idle' | 'healthy' | 'warning' | 'critical' | 'failed
 
 export type VerdictSeverity = 'critical' | 'warning' | 'overkill' | 'good';
 
-export type FieldType = 'number' | 'range' | 'boolean' | 'select' | 'text' | 'read_write_split';
+export type LoadBalancerAlgorithm =
+  | 'round_robin'
+  | 'weighted_round_robin'
+  | 'least_connections'
+  | 'least_response_time'
+  | 'ip_hash';
+
+export type FieldType =
+  | 'number'
+  | 'range'
+  | 'boolean'
+  | 'select'
+  | 'text'
+  | 'read_write_split'
+  | 'traffic_endpoints'
+  | 'server_hardware'
+  | 'load_balancer_config'
+  | 'api_gateway_config'
+  | 'cache_config'
+  | 'database_config';
 
 export interface FieldOption {
   label: string;
@@ -56,6 +103,7 @@ export interface SystemNode {
   width?: number;
   height?: number;
   pattern?: string;
+  accent?: ComponentAccent;
   notes?: string;
   showNoteOnCanvas?: boolean;
   config: ComponentConfig;
@@ -80,6 +128,7 @@ export interface CanvasAnnotationNode {
 }
 
 export type EdgeKind = 'traffic' | 'normal';
+export type EdgeTrafficFilter = 'all' | 'read' | 'write';
 export type EdgePathType = 'smoothstep' | 'bezier' | 'straight';
 export type EdgeStrokeStyle = 'solid' | 'dashed' | 'dotted';
 export type EdgeMarkerType = 'arrow' | 'both' | 'none';
@@ -101,6 +150,9 @@ export interface SystemEdge {
   targetPoint?: { x: number; y: number }; // Exact canvas coordinates when detached
   curveOffset?: { x: number; y: number }; // User-dragged 3rd middle curve handle offset from midpoint
   kind?: EdgeKind;
+  trafficFilter?: EdgeTrafficFilter; // 'all' (default), 'read' (Reads Only), or 'write' (Writes Only)
+  routePath?: string; // URL route pattern on API Gateway outgoing arrows (e.g. '/read', '/monitoring', '/api/*', '*')
+  trafficWeight?: number; // Relative routing share weight (default 1)
   pathType?: EdgePathType;
   strokeStyle?: EdgeStrokeStyle;
   marker?: EdgeMarkerType;
@@ -124,6 +176,7 @@ export interface TrafficFlow {
   readRps: number;
   writeRps: number;
   dailyWriteGB: number;
+  routes?: RouteFlow[];
 }
 
 export interface NodeMetrics {
@@ -141,6 +194,8 @@ export interface NodeMetrics {
   status: HealthStatus;
   failureReason?: string;
   summaryTag: string;
+  routes?: RouteFlow[];
+  unroutedRoutes?: RouteFlow[];
 }
 
 export interface EdgeFlow {
@@ -152,6 +207,7 @@ export interface EdgeFlow {
   droppedRps: number;
   totalRps: number;
   status: HealthStatus;
+  routes?: RouteFlow[];
 }
 
 export interface AdvisorVerdict {

@@ -2,7 +2,6 @@ import { useEffect, useRef } from 'react';
 import { ReactFlowProvider } from '@xyflow/react';
 import { useAppStore } from './store/useAppStore';
 import { TopBar } from './ui/TopBar';
-import { ComponentPalette } from './ui/ComponentPalette';
 import { DesignNotesDrawer } from './ui/DesignNotesDrawer';
 import { CanvasWorkspace } from './ui/CanvasWorkspace';
 import { InspectorPanel } from './ui/InspectorPanel';
@@ -29,6 +28,9 @@ export function App() {
         setActiveTool('hand');
         setEditingAnnotationId(null);
         setEditingEdgeId(null);
+        if (useAppStore.getState().paletteOpen) {
+          useAppStore.getState().togglePalette();
+        }
         return;
       }
 
@@ -55,6 +57,45 @@ export function App() {
         return;
       }
 
+      // Copy / Paste / Duplicate selected components, shapes, sticky notes & text!
+      if (e.metaKey || e.ctrlKey) {
+        const lk = e.key.toLowerCase();
+        if (lk === 'c') {
+          const state = useAppStore.getState();
+          if (
+            state.selectedIds.length > 0 ||
+            state.selectedNodeId ||
+            state.selectedAnnotationId ||
+            state.selectedEdgeId
+          ) {
+            e.preventDefault();
+            state.copySelectedItems();
+          }
+          return;
+        }
+        if (lk === 'v') {
+          const state = useAppStore.getState();
+          if (state.clipboard) {
+            e.preventDefault();
+            state.pasteClipboard();
+          }
+          return;
+        }
+        if (lk === 'd') {
+          const state = useAppStore.getState();
+          if (
+            state.selectedIds.length > 0 ||
+            state.selectedNodeId ||
+            state.selectedAnnotationId ||
+            state.selectedEdgeId
+          ) {
+            e.preventDefault();
+            state.duplicateSelectedItems();
+          }
+          return;
+        }
+      }
+
       // ClickUp-style single-key whiteboard shortcuts (Space is reserved for Hold-to-Pan)
       const k = e.key.toLowerCase();
       if (!e.metaKey && !e.ctrlKey && !e.altKey) {
@@ -77,7 +118,6 @@ export function App() {
         <TopBar canvasContainerRef={canvasContainerRef} />
 
         <div className="flex-1 flex min-h-0 relative overflow-hidden">
-          <ComponentPalette />
           <DesignNotesDrawer />
           <CanvasWorkspace containerRef={canvasContainerRef} />
           <InspectorPanel />

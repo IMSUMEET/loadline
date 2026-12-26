@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { X } from 'lucide-react';
 import {
   getSmoothStepPath,
   getStraightPath,
@@ -90,9 +91,14 @@ export function FreeArrowLayer() {
     for (let i = allNodes.length - 1; i >= 0; i--) {
       const n = allNodes[i];
       if (n.id === excludeId) continue;
-      if (isPointInsideNode(pt, n, 2)) {
-        const w = n.measured?.width ?? (typeof n.width === 'number' ? n.width : 252);
-        const h = n.measured?.height ?? (typeof n.height === 'number' ? n.height : 120);
+      const pad = n.type === 'systemComponent' ? 14 : 4;
+      if (isPointInsideNode(pt, n, pad)) {
+        const w =
+          n.measured?.width ??
+          (typeof n.width === 'number' ? n.width : n.type === 'systemComponent' ? 196 : 160);
+        const h =
+          n.measured?.height ??
+          (typeof n.height === 'number' ? n.height : n.type === 'systemComponent' ? 170 : 110);
         const rx = Math.min(1, Math.max(0, (pt.x - n.position.x) / (w || 1)));
         const ry = Math.min(1, Math.max(0, (pt.y - n.position.y) / (h || 1)));
         return { nodeId: n.id, anchor: { rx, ry }, flowPt: pt };
@@ -108,14 +114,33 @@ export function FreeArrowLayer() {
       e.preventDefault();
 
       const otherEndId = end === 'source' ? edge.target : edge.source;
+      const prevEndId = end === 'source' ? edge.source : edge.target;
 
       const applyAt = (clientX: number, clientY: number, shouldPersist: boolean) => {
         const hit = hitTestNodeAtClient(clientX, clientY, otherEndId);
+        const sysNodes = useAppStore.getState().nodes;
+        const nextSource = end === 'source' ? hit.nodeId : edge.source;
+        const nextTarget = end === 'target' ? hit.nodeId : edge.target;
+        const bothSystem = Boolean(
+          nextSource &&
+            nextTarget &&
+            sysNodes.some((n) => n.id === nextSource) &&
+            sysNodes.some((n) => n.id === nextTarget)
+        );
+        // Auto-upgrade to live Traffic when snapping an arrow so both ends connect to System Components!
+        const autoTrafficPatch: Partial<SystemEdge> =
+          bothSystem && hit.nodeId !== prevEndId ? { kind: 'traffic' } : {};
+
         if (end === 'source') {
           if (hit.nodeId && hit.anchor) {
             updateEdge(
               edge.id,
-              { source: hit.nodeId, sourceAnchor: hit.anchor, sourcePoint: undefined },
+              {
+                source: hit.nodeId,
+                sourceAnchor: hit.anchor,
+                sourcePoint: undefined,
+                ...autoTrafficPatch,
+              },
               shouldPersist
             );
           } else {
@@ -129,7 +154,12 @@ export function FreeArrowLayer() {
           if (hit.nodeId && hit.anchor) {
             updateEdge(
               edge.id,
-              { target: hit.nodeId, targetAnchor: hit.anchor, targetPoint: undefined },
+              {
+                target: hit.nodeId,
+                targetAnchor: hit.anchor,
+                targetPoint: undefined,
+                ...autoTrafficPatch,
+              },
               shouldPersist
             );
           } else {
@@ -289,6 +319,7 @@ export function FreeArrowLayer() {
       const flow = edgeFlows[edge.id];
       const status = kind === 'traffic' ? (flow?.status ?? 'idle') : 'idle';
       const totalRps = kind === 'traffic' ? (flow?.totalRps ?? 0) : 0;
+      const isNoFlow = kind === 'traffic' && totalRps <= 0.01;
       const selected = edge.id === selectedEdgeId;
 
       const strokeColor =
@@ -301,11 +332,13 @@ export function FreeArrowLayer() {
       const dashArray =
         status === 'failed'
           ? '6 4'
-          : strokeStyle === 'dashed'
-            ? '7 5'
-            : strokeStyle === 'dotted'
-              ? '2 4'
-              : undefined;
+          : isNoFlow
+            ? '5 4'
+            : strokeStyle === 'dashed'
+              ? '7 5'
+              : strokeStyle === 'dotted'
+                ? '2 4'
+                : undefined;
 
       return {
         edge,
@@ -321,6 +354,7 @@ export function FreeArrowLayer() {
         labelFont,
         status,
         totalRps,
+        isNoFlow,
         selected,
         strokeColor,
         dashArray,
@@ -389,7 +423,7 @@ export function FreeArrowLayer() {
           </defs>
 
           {rendered.map(
-            ({ edge, resolved, edgePath, kind, marker, baseWidth, selected, strokeColor, dashArray }) => {
+            ({ edge, resolved, edgePath, kind, marker, baseWidth, isNoFlow, selected, strokeColor, dashArray }) => {
               const safeId = edge.id.replace(/[^a-zA-Z0-9_-]/g, '');
               return (
                 <g key={edge.id}>
@@ -434,6 +468,7 @@ export function FreeArrowLayer() {
                     d={edgePath}
                     fill="none"
                     stroke={strokeColor}
+                    strokeOpacity={isNoFlow ? 0.55 : 1}
                     strokeWidth={baseWidth}
                     strokeDasharray={dashArray}
                     strokeLinecap="round"
@@ -480,7 +515,7 @@ export function FreeArrowLayer() {
         className="absolute inset-0 pointer-events-none overflow-hidden"
         style={{ zIndex: 18 }}
       >
-        {rendered.map(({ edge, resolved, labelX, labelY, midHandleX, midHandleY, kind, labelFont, status, totalRps, selected }) => {
+        {rendered.map(({ edge, resolved, labelX, labelY, midHandleX, midHandleY, kind, labelFont, status, totalRps, isNoFlow, selected }) => {
           const isEditing = editingEdgeId === edge.id;
           const userLabel = edge.label ?? '';
 
@@ -493,7 +528,7 @@ export function FreeArrowLayer() {
           const midScreenY = midHandleY * viewport.zoom + viewport.y;
           const lblScreenX = labelX * viewport.zoom + viewport.x;
           const lblScreenY = labelY * viewport.zoom + viewport.y;
-          const hasLabelPill = Boolean(userLabel.trim() || (kind === 'traffic' && totalRps > 0.01));
+          const hasLabelPill = Boolean(userLabel.trim() || kind === 'traffic');
 
           return (
             <div key={edge.id}>
@@ -614,9 +649,56 @@ export function FreeArrowLayer() {
                           ? 'bg-white border-blue-500 text-slate-900 ring-2 ring-blue-500/20'
                           : status === 'failed'
                             ? 'bg-rose-600 border-rose-700 text-white'
-                            : 'bg-[#F8FAFC]/95 border-slate-200/80 text-slate-700 hover:border-blue-300'
+                            : isNoFlow
+                              ? 'bg-rose-50/95 border-rose-300/90 text-rose-700 hover:border-rose-400'
+                              : 'bg-[#F8FAFC]/95 border-slate-200/80 text-slate-700 hover:border-blue-300'
                       }`}
+                      title={
+                        isNoFlow
+                          ? 'No live traffic flow — connect from a live System Component (or switch to a normal Arrow)'
+                          : undefined
+                      }
                     >
+                      {kind === 'traffic' && edge.routePath?.trim() ? (
+                        <span
+                          className="px-1 py-px rounded text-white text-[8px] font-mono-num font-bold leading-none"
+                          style={{
+                            backgroundColor:
+                              edgeFlows[edge.id]?.routes?.length === 1 &&
+                              edgeFlows[edge.id].routes![0].color
+                                ? edgeFlows[edge.id].routes![0].color
+                                : edgeFlows[edge.id] &&
+                                    edgeFlows[edge.id].writeRps > 0.01 &&
+                                    edgeFlows[edge.id].readRps <= 0.01
+                                  ? '#059669'
+                                  : edgeFlows[edge.id] &&
+                                      edgeFlows[edge.id].readRps > 0.01 &&
+                                      edgeFlows[edge.id].writeRps <= 0.01
+                                    ? '#0284c7'
+                                    : '#7c3aed',
+                          }}
+                        >
+                          {edge.routePath.trim()}
+                        </span>
+                      ) : (
+                        <>
+                          {kind === 'traffic' && edge.trafficFilter === 'read' && (
+                            <span className="px-1 py-px rounded bg-sky-600 text-white text-[8px] font-bold leading-none">
+                              R
+                            </span>
+                          )}
+                          {kind === 'traffic' && edge.trafficFilter === 'write' && (
+                            <span className="px-1 py-px rounded bg-emerald-600 text-white text-[8px] font-bold leading-none">
+                              W
+                            </span>
+                          )}
+                        </>
+                      )}
+                      {kind === 'traffic' && (edge.trafficWeight ?? 1) > 1 && (
+                        <span className="px-1 py-px rounded bg-slate-200 text-slate-700 text-[8px] font-mono-num font-bold leading-none">
+                          {edge.trafficWeight}×
+                        </span>
+                      )}
                       {userLabel.trim() && <span className={FONT_CLASS[labelFont]}>{userLabel}</span>}
                       {kind === 'traffic' && totalRps > 0.01 && (
                         <span
@@ -625,6 +707,14 @@ export function FreeArrowLayer() {
                           }`}
                         >
                           {formatTrafficRate(totalRps, displayUnit, false)}
+                        </span>
+                      )}
+                      {isNoFlow && (
+                        <span className="inline-flex items-center gap-0.5 text-[8.5px] font-semibold text-rose-600 leading-none">
+                          <span className="inline-flex items-center justify-center w-3 h-3 rounded-full bg-rose-500 text-white">
+                            <X className="w-2 h-2 stroke-[3]" />
+                          </span>
+                          No flow
                         </span>
                       )}
                     </button>

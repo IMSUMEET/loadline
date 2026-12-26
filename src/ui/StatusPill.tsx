@@ -47,7 +47,9 @@ export function StatusPill() {
       : 'bg-white/95 text-slate-800 border-slate-200/95 hover:border-slate-300 shadow-md';
 
   const label = isFail
-    ? `${summary.firstFailedNodeLabel ?? 'Component'} overloaded at ${rateText}`
+    ? summary.failedNodeCount > 0
+      ? `${summary.firstFailedNodeLabel ?? 'Component'} overloaded at ${rateText}`
+      : `${summary.firstFailedNodeLabel ?? 'Component'} dropping ${formatTrafficRate(summary.droppedRps, summary.displayUnit, false)} (${Math.round(summary.errorRatePct)}% unrouted)`
     : isDegraded
       ? `Getting tight at ${rateText}`
       : `Handles ${rateText}`;

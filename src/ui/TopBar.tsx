@@ -235,7 +235,7 @@ export function TopBar({
         </button>
 
         <div className="flex items-center gap-2">
-          <span className="text-[11px] font-medium text-slate-500 hidden sm:inline">Traffic</span>
+          <span className="text-[11px] font-medium text-slate-500 hidden sm:inline">Load</span>
           <input
             type="range"
             min={0}
@@ -243,9 +243,27 @@ export function TopBar({
             step={1}
             value={multToSlider(scenario.trafficMultiplier)}
             onChange={(e) => setTrafficMultiplier(sliderToMult(Number(e.target.value)))}
-            className="w-24 md:w-36 accent-indigo-600 cursor-pointer h-1.5"
+            className="w-24 md:w-32 accent-blue-600 cursor-pointer h-1.5"
+            title="Stress-test traffic multiplier"
           />
-          <span className="text-xs font-mono-num font-semibold text-slate-800 min-w-[92px] text-right">
+          <button
+            type="button"
+            onClick={() => setTrafficMultiplier(1)}
+            disabled={scenario.trafficMultiplier === 1}
+            className={`px-1.5 py-0.5 rounded-md text-[10.5px] font-mono-num font-bold border transition ${
+              scenario.trafficMultiplier === 1
+                ? 'bg-white border-slate-200 text-slate-500 cursor-default'
+                : 'bg-blue-50 border-blue-300 text-blue-700 hover:bg-blue-100 cursor-pointer'
+            }`}
+            title={
+              scenario.trafficMultiplier === 1
+                ? '1× baseline traffic'
+                : 'Click to reset multiplier back to 1×'
+            }
+          >
+            {scenario.trafficMultiplier}×
+          </button>
+          <span className="text-xs font-mono-num font-semibold text-slate-800 min-w-[86px] text-right">
             {formatTrafficRate(summary.totalRps, summary.displayUnit)}
           </span>
         </div>

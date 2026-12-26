@@ -4,18 +4,25 @@ import { ArrowUpRight, OctagonX, PowerOff, Sparkles } from 'lucide-react';
 import {
   defaultComponentRegistry,
   formatTrafficRate,
+  getEffectiveTrafficEndpoints,
+  getLbAlgorithmMeta,
+  resolveApiGatewaySpecs,
+  resolveCacheSpecs,
+  resolveDatabaseSpecs,
+  type ComponentAccent,
   type ComponentConfig,
   type ComponentType,
   type HealthStatus,
   type NotesFont,
 } from '../../engine';
 import { useAppStore } from '../../store/useAppStore';
-import { ComponentIcon } from '../icons';
+import { ComponentIsometricArt } from './isometric/IsometricRegistry';
 
 export interface SystemNodeData extends Record<string, unknown> {
   componentType: ComponentType;
   label: string;
   pattern?: string;
+  accent?: ComponentAccent;
   notes?: string;
   showNoteOnCanvas?: boolean;
   config: ComponentConfig;
@@ -23,59 +30,20 @@ export interface SystemNodeData extends Record<string, unknown> {
 }
 
 const NOTE_FONT_CLASS: Record<NotesFont, string> = {
-  hand: 'notes-font-hand !text-[15px] !leading-snug',
-  sans: 'text-[11.5px] leading-relaxed',
-  mono: 'font-mono-num text-[11px] leading-relaxed',
+  hand: 'notes-font-hand !text-[14px] !leading-snug',
+  sans: 'text-[11px] leading-relaxed',
+  mono: 'font-mono-num text-[10.5px] leading-relaxed',
 };
-
-const STATUS_BORDER: Record<HealthStatus, string> = {
-  idle: 'border-slate-200',
-  healthy: 'border-slate-200/95',
-  warning: 'border-amber-300',
-  critical: 'border-rose-400',
-  failed: 'border-rose-500 ring-2 ring-rose-500/20',
-  down: 'border-slate-300 border-dashed',
-};
-
-function UsersEmblem() {
-  return (
-    <div className="relative w-10 h-10 rounded-xl bg-gradient-to-br from-sky-500 via-blue-500 to-indigo-600 flex items-center justify-center shadow-sm shadow-sky-500/25 shrink-0">
-      <svg viewBox="0 0 32 32" className="w-5 h-5 text-white" fill="none">
-        <circle cx="16" cy="11" r="4" fill="currentColor" />
-        <path
-          d="M9.5 23.5C9.5 19.9 12.4 17.5 16 17.5C19.6 17.5 22.5 19.9 22.5 23.5"
-          stroke="currentColor"
-          strokeWidth="2.4"
-          strokeLinecap="round"
-        />
-        <circle cx="7.5" cy="13.5" r="2.5" fill="currentColor" fillOpacity="0.65" />
-        <path
-          d="M3.5 22C3.8 19.8 5.4 18.4 7.5 18.4"
-          stroke="currentColor"
-          strokeOpacity="0.65"
-          strokeWidth="2"
-          strokeLinecap="round"
-        />
-        <circle cx="24.5" cy="13.5" r="2.5" fill="currentColor" fillOpacity="0.65" />
-        <path
-          d="M28.5 22C28.2 19.8 26.6 18.4 24.5 18.4"
-          stroke="currentColor"
-          strokeOpacity="0.65"
-          strokeWidth="2"
-          strokeLinecap="round"
-        />
-      </svg>
-    </div>
-  );
-}
 
 /**
- * Clean, fixed-proportion System Design Component card.
- * Never manually stretched/distorted; grows naturally if given a long name with zero scrollbars.
+ * Sculpted 2.5D Isometric System Design Component!
+ * Visually unmistakable from flat pastel whiteboard shapes and sticky notes —
+ * NO generic white rectangular card wrapper.
  */
 export const SystemComponentNode = memo(function SystemComponentNode({
   id,
   data,
+  selected,
 }: NodeProps) {
   const nodeData = data as SystemNodeData;
   const plugin = defaultComponentRegistry.get(nodeData.componentType);
@@ -91,106 +59,214 @@ export const SystemComponentNode = memo(function SystemComponentNode({
   );
 
   const status: HealthStatus = nodeData.isDown ? 'down' : metrics?.status ?? 'idle';
-  const borderClass = STATUS_BORDER[status];
   const pattern = nodeData.pattern || plugin.meta.defaultPattern;
   const hasNotes = Boolean(nodeData.notes && nodeData.notes.trim().length > 0);
   const noteVisible = hasNotes && showAllCanvasNotes && (nodeData.showNoteOnCanvas ?? true);
 
-  const readPct = Math.round(Number(nodeData.config.readPercent ?? 80));
+  const trafficSummary =
+    nodeData.componentType === 'traffic'
+      ? getEffectiveTrafficEndpoints(nodeData.config)
+      : null;
+  const readPct = trafficSummary
+    ? trafficSummary.effectiveReadPct
+    : Math.round(Number(nodeData.config.readPercent ?? 80));
   const writePct = 100 - readPct;
+  const utilPct = Math.round(metrics?.utilizationPct ?? 0);
+  const clampedUtil = Math.min(100, Math.max(0, utilPct));
+  const utilBarColor =
+    status === 'failed' || status === 'critical'
+      ? 'bg-rose-500'
+      : status === 'warning'
+        ? 'bg-amber-500'
+        : 'bg-emerald-500';
 
   return (
-    <div className="relative w-[252px] flex flex-col">
+    <div className="relative w-[196px] flex flex-col items-center select-none">
+      {/* Main 2.5D Sculpted Infrastructure Object — selection hugs the 2.5D isometric contour directly (NO square box!) */}
       <div
-        className={`loadline-node-card relative w-full rounded-2xl bg-white border ${borderClass} shadow-[0_6px_22px_-8px_rgba(15,23,42,0.11)] select-none flex flex-col justify-between overflow-visible ${
-          nodeData.isDown ? 'opacity-75' : ''
-        } ${isArrowMode ? 'hover:ring-2 hover:ring-indigo-400/70' : ''}`}
+        className={`relative w-full flex flex-col items-center px-2 pt-1.5 pb-2 transition-all duration-150 ${
+          nodeData.isDown ? 'opacity-75 grayscale-[30%]' : ''
+        } ${isArrowMode ? 'hover:drop-shadow-[0_0_8px_rgba(37,99,235,0.45)]' : ''}`}
       >
+        {/* Status badge (only when paused / crashed / dropping / simplify) */}
         {nodeData.isDown ? (
-          <div className="absolute -top-2.5 right-3 flex items-center gap-1 rounded-full bg-slate-800 px-2 py-0.5 text-[10px] font-semibold text-white shadow-sm">
+          <div className="absolute -top-2 right-2 flex items-center gap-1 rounded-full bg-slate-800 px-2 py-0.5 text-[9.5px] font-semibold text-white shadow-sm z-10">
             <PowerOff className="w-2.5 h-2.5" />
             PAUSED
           </div>
         ) : status === 'failed' ? (
-          <div className="absolute -top-2.5 right-3 flex items-center gap-1 rounded-full bg-rose-600 px-2 py-0.5 text-[10px] font-bold text-white shadow-sm">
+          <div className="absolute -top-2 right-2 flex items-center gap-1 rounded-full bg-rose-600 px-2 py-0.5 text-[9.5px] font-bold text-white shadow-sm z-10">
             <OctagonX className="w-2.5 h-2.5" />
             CRASHED
           </div>
+        ) : (metrics?.droppedRps ?? 0) > 0.01 ? (
+          <div
+            className="absolute -top-2 right-2 flex items-center gap-1 rounded-full bg-amber-600 px-2 py-0.5 text-[9.5px] font-bold text-white shadow-sm z-10"
+            title={metrics?.failureReason}
+          >
+            <OctagonX className="w-2.5 h-2.5" />
+            -{formatTrafficRate(metrics?.droppedRps ?? 0, displayUnit, false)}
+          </div>
+        ) : (metrics?.shedRps ?? 0) > 0.01 ? (
+          <div
+            className="absolute -top-2 right-2 flex items-center gap-1 rounded-full bg-amber-500 px-2 py-0.5 text-[9.5px] font-bold text-white shadow-sm z-10"
+            title={`HTTP 429 Rate Limiting: shedding ${formatTrafficRate(metrics?.shedRps ?? 0, displayUnit, false)}`}
+          >
+            429 -{formatTrafficRate(metrics?.shedRps ?? 0, displayUnit, false)}
+          </div>
         ) : hasOverkill ? (
-          <div className="absolute -top-2.5 right-3 flex items-center gap-1 rounded-full bg-violet-600 px-2 py-0.5 text-[10px] font-semibold text-white shadow-sm">
+          <div className="absolute -top-2 right-2 flex items-center gap-1 rounded-full bg-violet-600 px-2 py-0.5 text-[9.5px] font-semibold text-white shadow-sm z-10">
             <Sparkles className="w-2.5 h-2.5" />
             SIMPLIFY
           </div>
         ) : null}
 
-        <div className="p-3.5 flex items-start gap-3">
-          {nodeData.componentType === 'traffic' ? (
-            <UsersEmblem />
-          ) : (
-            <div
-              className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
-              style={{ backgroundColor: plugin.meta.tintBg }}
-            >
-              <ComponentIcon
-                name={plugin.meta.icon}
-                className="w-5 h-5"
-                style={{ color: plugin.meta.accentColor }}
-              />
-            </div>
-          )}
-
-          <div className="min-w-0 flex-1">
-            <h3 className="text-[14px] font-bold text-slate-900 leading-snug break-words whitespace-normal">
-              {nodeData.label}
-            </h3>
-            <p className="text-[11px] font-medium text-slate-400 mt-0.5 break-words">
-              {pattern}
-            </p>
-          </div>
+        {/* True 2.5D Isometric Sculpture (renders its own shape-hugging selection outline!) */}
+        <div className="relative z-10 flex items-center justify-center">
+          <ComponentIsometricArt
+            type={nodeData.componentType}
+            status={status}
+            config={nodeData.config}
+            pattern={pattern}
+            accent={
+              nodeData.accent ??
+              (nodeData.componentType === 'server'
+                ? 'graphite'
+                : nodeData.componentType === 'load_balancer'
+                  ? 'teal'
+                  : nodeData.componentType === 'api_gateway'
+                    ? 'violet'
+                    : nodeData.componentType === 'cache'
+                      ? 'rose'
+                      : nodeData.componentType === 'database'
+                        ? 'amber'
+                        : 'sky')
+            }
+            isDown={nodeData.isDown}
+            isSelected={Boolean(selected)}
+          />
         </div>
 
-        <div className="px-3.5 pb-3 pt-2 border-t border-slate-100 bg-slate-50/70 rounded-b-2xl space-y-2">
-          <div className="text-[12.5px] font-mono-num font-bold text-slate-800">
-            {formatTrafficRate(metrics?.incomingRps ?? 0, displayUnit)}
-          </div>
+        {/* Clean floating title & subtitle directly below the 2.5D object */}
+        <div className="relative z-10 w-full text-center -mt-0.5 px-1">
+          <h3
+            className={`text-[13.5px] font-bold leading-tight break-words whitespace-normal transition-colors ${
+              selected ? 'text-blue-700' : 'text-slate-900'
+            }`}
+          >
+            {nodeData.label}
+          </h3>
+          <p className="text-[10.5px] font-medium text-slate-500 mt-0.5 break-words">
+            {nodeData.componentType === 'load_balancer'
+              ? getLbAlgorithmMeta(nodeData.config.algorithm).shortLabel
+              : nodeData.componentType === 'api_gateway'
+                ? (metrics?.shedRps ?? 0) > 0.01
+                  ? '429 Rate Limiting'
+                  : `URL Router · ${resolveApiGatewaySpecs(nodeData.config).tierMeta.label}`
+                : nodeData.componentType === 'cache'
+                  ? (() => {
+                      const c = resolveCacheSpecs(nodeData.config);
+                      return `${c.strategyMeta.label} · ${Math.round(c.effectiveHitRate * 100)}% Hit`;
+                    })()
+                : nodeData.componentType === 'database'
+                  ? (() => {
+                      const db = resolveDatabaseSpecs(nodeData.config);
+                      return pattern && pattern !== 'Primary DB'
+                        ? `${db.engineMeta.label} · ${pattern}`
+                        : db.engineMeta.subtitle;
+                    })()
+                  : nodeData.componentType === 'traffic' && trafficSummary?.isCustom
+                    ? `${trafficSummary.endpoints.length} URL Endpoints`
+                    : pattern}
+          </p>
+        </div>
 
-          {nodeData.componentType === 'traffic' && (
+        {/* Compact live telemetry pill & bar:
+            - Users shows its explicit unit (e.g. "7.0M requests/min") + Read/Write split bar
+            - Downstream components (Server, LB, API Gateway) ONLY show live telemetry when traffic > 0,
+              so idle/unconnected components stay super clean as normal architecture diagram blocks! */}
+        {(nodeData.componentType === 'traffic' || (metrics?.incomingRps ?? 0) > 0.01) && (
+          <div className="relative z-10 mt-2 w-[156px] flex flex-col items-center gap-1.5">
             <div
-              className="h-2 w-full rounded-full overflow-hidden flex bg-slate-200/80"
-              title={`${readPct}% Read (Blue) / ${writePct}% Write (Orange)`}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/95 border shadow-2xs text-[11px] font-mono-num font-bold ${
+                status === 'failed'
+                  ? 'border-rose-400 text-rose-700'
+                  : selected
+                    ? 'border-blue-500 text-slate-800'
+                    : 'border-slate-200/90 text-slate-800'
+              }`}
             >
-              {readPct > 0 && (
-                <div
-                  className="h-full bg-sky-500 transition-all duration-200"
-                  style={{ width: `${readPct}%` }}
-                />
-              )}
-              {writePct > 0 && (
-                <div
-                  className="h-full bg-orange-500 transition-all duration-200"
-                  style={{ width: `${writePct}%` }}
-                />
+              <span>
+                {formatTrafficRate(
+                  metrics?.incomingRps ?? 0,
+                  displayUnit,
+                  nodeData.componentType === 'traffic'
+                )}
+              </span>
+              {nodeData.componentType !== 'traffic' && (
+                <span
+                  className={`text-[10px] font-semibold ${
+                    status === 'failed' || status === 'critical'
+                      ? 'text-rose-600'
+                      : status === 'warning'
+                        ? 'text-amber-600'
+                        : 'text-emerald-600'
+                  }`}
+                >
+                  · {utilPct}%
+                </span>
               )}
             </div>
-          )}
-        </div>
+
+            {nodeData.componentType === 'traffic' ? (
+              <div
+                className="h-1.5 w-full rounded-full overflow-hidden flex bg-slate-200/90 shadow-inner"
+                title={`${readPct}% Read (Blue) / ${writePct}% Write (Emerald)`}
+              >
+                {readPct > 0 && (
+                  <div
+                    className="h-full bg-sky-600 transition-all duration-200"
+                    style={{ width: `${readPct}%` }}
+                  />
+                )}
+                {writePct > 0 && (
+                  <div
+                    className="h-full bg-emerald-500 transition-all duration-200"
+                    style={{ width: `${writePct}%` }}
+                  />
+                )}
+              </div>
+            ) : (
+              <div
+                className="h-1.5 w-full rounded-full overflow-hidden bg-slate-200/90 shadow-inner"
+                title={`Utilization: ${utilPct}%`}
+              >
+                <div
+                  className={`h-full transition-all duration-200 ${utilBarColor}`}
+                  style={{ width: `${clampedUtil}%` }}
+                />
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
+      {/* Optional exposed inline note card below the component */}
       {noteVisible && (
-        <div className="mt-1.5 w-full rounded-xl bg-[#FEF9C3]/95 border border-amber-300/80 shadow-xs px-3 py-2 text-slate-800 relative group">
+        <div className="mt-1.5 w-[204px] rounded-[4px] bg-[#FEF9C3]/95 border-2 border-[#B45309] shadow-xs px-2.5 py-1.5 text-slate-800 relative group">
           <button
             type="button"
             onClick={(e) => {
               e.stopPropagation();
               popOutNodeNoteToSticky(id);
             }}
-            className="opacity-0 group-hover:opacity-100 absolute top-1.5 right-2 inline-flex items-center gap-0.5 text-[10px] font-medium text-amber-800 hover:text-amber-950 bg-amber-100/80 px-1.5 py-0.5 rounded transition cursor-pointer"
+            className="opacity-0 group-hover:opacity-100 absolute top-1 right-1.5 inline-flex items-center gap-0.5 text-[9.5px] font-medium text-amber-900 hover:text-amber-950 bg-amber-200/90 px-1.5 py-0.5 rounded transition cursor-pointer"
             title="Detach into a movable Sticky Note"
           >
             Pop out
-            <ArrowUpRight className="w-3 h-3" />
+            <ArrowUpRight className="w-2.5 h-2.5" />
           </button>
-          <p className={`whitespace-pre-wrap break-words text-slate-800 ${NOTE_FONT_CLASS[notesFont]}`}>
+          <p className={`whitespace-pre-wrap break-words text-[#3F2A04] ${NOTE_FONT_CLASS[notesFont]}`}>
             {nodeData.notes}
           </p>
         </div>

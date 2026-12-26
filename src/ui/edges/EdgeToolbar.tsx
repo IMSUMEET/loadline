@@ -3,19 +3,27 @@ import {
   Activity,
   ArrowLeftRight,
   ArrowRight,
+  Check,
+  ChevronDown,
   CornerDownRight,
   Minus,
+  Route,
   Spline,
   Trash2,
   TrendingUp,
   Type,
 } from 'lucide-react';
-import type {
-  EdgeKind,
-  EdgeMarkerType,
-  EdgePathType,
-  EdgeStrokeStyle,
-  NotesFont,
+import {
+  getSystemAvailableRoutes,
+  isWriteMethod,
+  normalizeEndpointPath,
+  resolveEndpointColor,
+  type EdgeKind,
+  type EdgeMarkerType,
+  type EdgePathType,
+  type EdgeStrokeStyle,
+  type EdgeTrafficFilter,
+  type NotesFont,
 } from '../../engine';
 import { useAppStore } from '../../store/useAppStore';
 import { ColorPickerDropdown } from '../nodes/TextFormatControls';
@@ -43,15 +51,28 @@ const FONTS: { id: NotesFont; label: string }[] = [
   { id: 'mono', label: 'Mono' },
 ];
 
+function parseRouteList(raw?: string): string[] {
+  if (!raw || !raw.trim()) return [];
+  return raw
+    .split(',')
+    .map((p) => p.trim())
+    .filter(Boolean);
+}
+
 /**
  * ClickUp-inspired floating contextual arrow toolbar.
- * Automatically hides when actively writing directly on the arrow!
+ * Traffic arrows feature ONE unified Route checklist (zero duplication!) with Select All & 1-click "only":
+ * - Standard mode: Reads & Writes checkboxes
+ * - Custom URL mode (when Users Developer Options adds URLs): exact live System URLs checklist!
  */
 export function EdgeToolbar() {
   const [colorOpen, setColorOpen] = useState(false);
+  const [routeOpen, setRouteOpen] = useState(false);
+
   const selectedEdgeId = useAppStore((s) => s.selectedEdgeId);
   const editingEdgeId = useAppStore((s) => s.editingEdgeId);
   const edge = useAppStore((s) => s.edges.find((e) => e.id === s.selectedEdgeId) ?? null);
+  const nodes = useAppStore((s) => s.nodes);
   const updateEdge = useAppStore((s) => s.updateEdge);
   const removeEdge = useAppStore((s) => s.removeEdge);
   const setEditingEdgeId = useAppStore((s) => s.setEditingEdgeId);
@@ -59,6 +80,8 @@ export function EdgeToolbar() {
   if (!selectedEdgeId || !edge || editingEdgeId === edge.id) return null;
 
   const kind: EdgeKind = edge.kind ?? 'traffic';
+  const trafficFilter: EdgeTrafficFilter = edge.trafficFilter ?? 'all';
+  const trafficWeight = Math.max(1, Math.round(Number(edge.trafficWeight ?? 1)));
   const pathType: EdgePathType = edge.pathType ?? 'smoothstep';
   const strokeStyle: EdgeStrokeStyle = edge.strokeStyle ?? 'solid';
   const marker: EdgeMarkerType = edge.marker ?? 'arrow';
@@ -66,13 +89,87 @@ export function EdgeToolbar() {
   const strokeWidth = edge.strokeWidth ?? 2;
   const labelFont: NotesFont = edge.labelFont ?? 'hand';
 
+  const systemRoutes = getSystemAvailableRoutes(nodes);
+  const activeRouteParts = parseRouteList(edge.routePath);
+  const isExplicitWildcard =
+    activeRouteParts.length === 1 && (activeRouteParts[0] === '*' || activeRouteParts[0] === '/*');
+
+  // Resolve exact checked state for every active system URL (defaulting to GET /read & POST /write — both checked!)
+  const isRouteChecked = (path: string, isWrite: boolean): boolean => {
+    if (isExplicitWildcard) return true;
+    if (activeRouteParts.length > 0) {
+      return activeRouteParts.some((p) => p.toLowerCase() === path.toLowerCase());
+    }
+    if (trafficFilter === 'read') return !isWrite;
+    if (trafficFilter === 'write') return isWrite;
+    return true; // 'all' -> everything checked!
+  };
+
+  const allChecked =
+    systemRoutes.length > 0 &&
+    systemRoutes.every((ep) => isRouteChecked(ep.path, isWriteMethod(ep.method)));
+
+  const selectAllRoutes = () => {
+    updateEdge(edge.id, { trafficFilter: 'all', routePath: '' });
+  };
+
+  const toggleUrlRoute = (urlPath: string) => {
+    const norm = normalizeEndpointPath(urlPath);
+    const currentSelectedPaths = systemRoutes
+      .filter((ep) => isRouteChecked(ep.path, isWriteMethod(ep.method)))
+      .map((ep) => normalizeEndpointPath(ep.path));
+
+    const key = norm.toLowerCase();
+    const exists = currentSelectedPaths.some((p) => p.toLowerCase() === key);
+    const nextPaths = exists
+      ? currentSelectedPaths.filter((p) => p.toLowerCase() !== key)
+      : [...currentSelectedPaths, norm];
+
+    if (nextPaths.length === 0) return; // Keep at least 1 route selected
+    if (nextPaths.length >= systemRoutes.length) {
+      updateEdge(edge.id, { trafficFilter: 'all', routePath: '' });
+    } else {
+      updateEdge(edge.id, { trafficFilter: 'all', routePath: nextPaths.join(', ') });
+    }
+  };
+
+  // Compact trigger button label & color
+  let routeBtnLabel = 'All';
+  let routeBtnTone = 'bg-slate-100 text-slate-800 border-slate-200 hover:bg-slate-200/70';
+  let routeBtnCustomBg: string | undefined;
+  if (!allChecked) {
+    if (activeRouteParts.length === 1 && !isExplicitWildcard) {
+      routeBtnLabel = activeRouteParts[0];
+      const matchIdx = systemRoutes.findIndex(
+        (r) => r.path.toLowerCase() === activeRouteParts[0].toLowerCase()
+      );
+      routeBtnCustomBg =
+        matchIdx >= 0 ? resolveEndpointColor(systemRoutes[matchIdx], matchIdx) : '#7c3aed';
+      routeBtnTone = 'text-white border-transparent';
+    } else if (activeRouteParts.length > 1) {
+      routeBtnLabel = `${activeRouteParts[0]} +${activeRouteParts.length - 1}`;
+      routeBtnTone = 'bg-violet-600 text-white border-violet-600 hover:bg-violet-700';
+    } else if (trafficFilter === 'read') {
+      routeBtnLabel = '/read';
+      routeBtnCustomBg = '#0284c7';
+      routeBtnTone = 'text-white border-transparent';
+    } else if (trafficFilter === 'write') {
+      routeBtnLabel = '/write';
+      routeBtnCustomBg = '#10b981';
+      routeBtnTone = 'text-white border-transparent';
+    }
+  }
+
   return (
     <div className="absolute top-3 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1.5 bg-white/98 backdrop-blur-md border border-slate-200/95 rounded-2xl px-2.5 py-1.5 shadow-[0_8px_30px_-6px_rgba(15,23,42,0.16)] flex-wrap max-w-[95vw]">
       {/* Arrow vs Live Traffic Flow */}
       <div className="flex items-center bg-slate-100 p-0.5 rounded-lg">
         <button
           type="button"
-          onClick={() => updateEdge(edge.id, { kind: 'normal' })}
+          onClick={() => {
+            setRouteOpen(false);
+            updateEdge(edge.id, { kind: 'normal' });
+          }}
           className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium transition cursor-pointer ${
             kind === 'normal' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-800'
           }`}
@@ -91,6 +188,139 @@ export function EdgeToolbar() {
           Traffic
         </button>
       </div>
+
+      {/* Unified Dynamic Route Checklist Dropdown (ZERO duplication!) */}
+      {kind === 'traffic' && (
+        <>
+          <div className="w-px h-5 bg-slate-200" />
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => {
+                setRouteOpen((o) => !o);
+                setColorOpen(false);
+              }}
+              style={routeBtnCustomBg ? { backgroundColor: routeBtnCustomBg } : undefined}
+              className={`flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-semibold transition cursor-pointer ${routeBtnTone}`}
+              title="Choose which URL routes flow along this Traffic arrow"
+            >
+              <Route className="w-3 h-3 shrink-0" />
+              <span className="max-w-[116px] truncate font-mono-num">{routeBtnLabel}</span>
+              <ChevronDown className="w-3 h-3 opacity-80 shrink-0" />
+            </button>
+
+            {routeOpen && (
+              <>
+                <div className="fixed inset-0 z-30" onClick={() => setRouteOpen(false)} />
+                <div className="absolute left-0 top-full mt-2 w-[246px] rounded-xl bg-white border border-slate-200 shadow-2xl p-2 z-40 space-y-1.5">
+                  {/* Header with 1-click Select All */}
+                  <div className="px-1.5 py-0.5 flex items-center justify-between">
+                    <span className="text-[9.5px] font-bold uppercase tracking-wider text-slate-400">
+                      Routes
+                    </span>
+                    <button
+                      type="button"
+                      onClick={selectAllRoutes}
+                      disabled={allChecked}
+                      className={`text-[10px] font-semibold transition ${
+                        allChecked
+                          ? 'text-slate-300 cursor-default'
+                          : 'text-blue-600 hover:text-blue-700 cursor-pointer'
+                      }`}
+                    >
+                      Select All
+                    </button>
+                  </div>
+
+                  {/* Single Unified URL Checklist (defaults to GET /read & POST /write — both selected!) */}
+                  <div className="max-h-[210px] overflow-y-auto space-y-0.5">
+                    {systemRoutes.map((ep, idx) => {
+                      const write = isWriteMethod(ep.method);
+                      const dotColor = resolveEndpointColor(ep, idx);
+                      const checked = isRouteChecked(ep.path, write);
+                      const isSoleSelected =
+                        !allChecked &&
+                        checked &&
+                        systemRoutes.filter((r) => isRouteChecked(r.path, isWriteMethod(r.method)))
+                          .length === 1;
+
+                      return (
+                        <div
+                          key={ep.path}
+                          className={`group flex items-center justify-between gap-1.5 px-2 py-1.5 rounded-lg transition ${
+                            checked ? 'bg-slate-50/95 text-slate-900' : 'text-slate-500 hover:bg-slate-50'
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => toggleUrlRoute(ep.path)}
+                            className="flex items-center gap-2 flex-1 min-w-0 text-left cursor-pointer"
+                          >
+                            <span
+                              className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 transition ${
+                                checked
+                                  ? 'bg-blue-600 border-blue-600 text-white'
+                                  : 'border-slate-300 bg-white'
+                              }`}
+                            >
+                              {checked && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+                            </span>
+                            <span
+                              className="w-2.5 h-2.5 rounded-full shrink-0"
+                              style={{ backgroundColor: dotColor }}
+                            />
+                            <span
+                              className={`px-1 py-px rounded text-[8.5px] font-mono-num font-bold text-white shrink-0 ${
+                                write ? 'bg-emerald-600' : 'bg-sky-600'
+                              }`}
+                            >
+                              {ep.method}
+                            </span>
+                            <span className="text-[11px] font-mono-num font-semibold truncate">
+                              {ep.path}
+                            </span>
+                          </button>
+
+                          {!isSoleSelected && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                updateEdge(edge.id, {
+                                  trafficFilter: 'all',
+                                  routePath: ep.path,
+                                });
+                                setRouteOpen(false);
+                              }}
+                              className="opacity-0 group-hover:opacity-100 px-1.5 py-0.5 rounded text-[9.5px] font-semibold text-blue-600 hover:bg-blue-50 transition cursor-pointer shrink-0"
+                            >
+                              only
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() =>
+              updateEdge(edge.id, { trafficWeight: trafficWeight >= 4 ? 1 : trafficWeight + 1 })
+            }
+            className={`px-1.5 py-1 rounded-lg text-[10.5px] font-mono-num font-bold border transition cursor-pointer ${
+              trafficWeight > 1
+                ? 'bg-blue-50 border-blue-300 text-blue-700'
+                : 'bg-white border-slate-200 text-slate-500 hover:text-slate-800'
+            }`}
+            title="Relative traffic share weight (click to cycle 1× -> 2× -> 3× -> 4×)"
+          >
+            {trafficWeight}×
+          </button>
+        </>
+      )}
 
       <div className="w-px h-5 bg-slate-200" />
 
@@ -226,7 +456,10 @@ export function EdgeToolbar() {
         currentSwatch={color}
         options={EDGE_COLOR_OPTIONS}
         isOpen={colorOpen}
-        onToggle={() => setColorOpen((o) => !o)}
+        onToggle={() => {
+          setColorOpen((o) => !o);
+          setRouteOpen(false);
+        }}
         onSelect={(nextColor) => {
           updateEdge(edge.id, { color: nextColor });
           setColorOpen(false);

@@ -1,12 +1,14 @@
 import { create } from 'zustand';
 import {
   defaultComponentRegistry,
+  pruneStaleEdgeRoutes,
   registerBuiltinPlugins,
   runSimulation,
   STARTER_TEMPLATES,
   type AnnotationType,
   type CanvasAnnotationNode,
   type CanvasTool,
+  type ComponentAccent,
   type ComponentConfig,
   type ComponentType,
   type EdgeKind,
@@ -28,6 +30,13 @@ interface HistorySnapshot {
   nodes: SystemNode[];
   annotations: CanvasAnnotationNode[];
   edges: SystemEdge[];
+}
+
+interface ClipboardData {
+  nodes: SystemNode[];
+  annotations: CanvasAnnotationNode[];
+  edges: SystemEdge[];
+  pasteCount: number;
 }
 
 export interface PendingArrowStart {
@@ -65,6 +74,7 @@ interface AppState {
 
   past: HistorySnapshot[];
   future: HistorySnapshot[];
+  clipboard: ClipboardData | null;
 
   setProjectName: (name: string) => void;
   setDesignNotes: (notes: string) => void;
@@ -79,6 +89,9 @@ interface AppState {
 
   setSelectedIds: (ids: string[]) => void;
   removeSelectedItems: () => void;
+  copySelectedItems: () => void;
+  pasteClipboard: () => void;
+  duplicateSelectedItems: () => void;
   selectNode: (id: string | null) => void;
   selectAnnotation: (id: string | null) => void;
   selectEdge: (id: string | null) => void;
@@ -94,6 +107,7 @@ interface AppState {
   commitPositionHistory: () => void;
   updateNodeLabel: (id: string, label: string) => void;
   updateNodePattern: (id: string, pattern: string) => void;
+  updateNodeAccent: (id: string, accent: ComponentAccent) => void;
   updateNodeNotes: (id: string, notes: string) => void;
   toggleNodeNoteOnCanvas: (id: string) => void;
   popOutNodeNoteToSticky: (id: string) => void;
@@ -264,12 +278,13 @@ export const useAppStore = create<AppState>((set, get) => ({
   selectedAnnotationId: null,
   selectedEdgeId: null,
   focusedNodeId: null,
-  paletteOpen: true,
+  paletteOpen: false,
   notesOpen: false,
   notesFont: loadSavedNotesFont(),
   showAllCanvasNotes: true,
   past: [],
   future: [],
+  clipboard: null,
 
   setProjectName: (name) => {
     set({ projectName: name });
@@ -351,9 +366,10 @@ export const useAppStore = create<AppState>((set, get) => ({
     const delSet = new Set(state.selectedIds);
     const nextNodes = state.nodes.filter((n) => !delSet.has(n.id));
     const nextAnnotations = state.annotations.filter((a) => !delSet.has(a.id));
-    const nextEdges = state.edges.filter(
+    const remainingEdges = state.edges.filter(
       (e) => (!e.source || !delSet.has(e.source)) && (!e.target || !delSet.has(e.target))
     );
+    const nextEdges = pruneStaleEdgeRoutes(nextNodes, remainingEdges, state.nodes);
     const simulation = runSimulation(nextNodes, nextEdges, state.scenario);
     set({
       past: pushHistory(state.past, state.nodes, state.annotations, state.edges),
@@ -368,6 +384,125 @@ export const useAppStore = create<AppState>((set, get) => ({
       editingAnnotationId: null,
     });
     persist(get());
+  },
+
+  copySelectedItems: () => {
+    const state = get();
+    const selIds = new Set(state.selectedIds);
+    if (selIds.size === 0 && state.selectedNodeId) selIds.add(state.selectedNodeId);
+    if (selIds.size === 0 && state.selectedAnnotationId) selIds.add(state.selectedAnnotationId);
+
+    const copiedNodes = state.nodes.filter((n) => selIds.has(n.id));
+    const copiedAnnotations = state.annotations.filter((a) => selIds.has(a.id));
+
+    // Also capture any internal arrows connecting copied items (or a single selected arrow!)
+    let copiedEdges = state.edges.filter(
+      (e) => Boolean(e.source && e.target && selIds.has(e.source) && selIds.has(e.target))
+    );
+    if (copiedNodes.length === 0 && copiedAnnotations.length === 0 && state.selectedEdgeId) {
+      const selEdge = state.edges.find((e) => e.id === state.selectedEdgeId);
+      if (selEdge) copiedEdges = [selEdge];
+    }
+
+    if (copiedNodes.length === 0 && copiedAnnotations.length === 0 && copiedEdges.length === 0) {
+      return;
+    }
+
+    set({
+      clipboard: {
+        nodes: structuredClone(copiedNodes),
+        annotations: structuredClone(copiedAnnotations),
+        edges: structuredClone(copiedEdges),
+        pasteCount: 0,
+      },
+    });
+  },
+
+  pasteClipboard: () => {
+    const state = get();
+    const clip = state.clipboard;
+    if (!clip) return;
+
+    const nextPasteCount = clip.pasteCount + 1;
+    const offset = 40 * nextPasteCount;
+    const idMap = new Map<string, string>();
+    const existingLabels = state.nodes.map((n) => n.label);
+
+    const newNodes: SystemNode[] = clip.nodes.map((orig) => {
+      const newId = `n-${orig.type}-${Math.random().toString(36).slice(2, 7)}`;
+      idMap.set(orig.id, newId);
+      const nextLabel = nextDuplicateLabel(orig.label, existingLabels);
+      existingLabels.push(nextLabel);
+      return {
+        ...structuredClone(orig),
+        id: newId,
+        label: nextLabel,
+        position: { x: orig.position.x + offset, y: orig.position.y + offset },
+      };
+    });
+
+    const newAnnotations: CanvasAnnotationNode[] = clip.annotations.map((orig) => {
+      const newId = `ann-${orig.annotationType}-${Math.random().toString(36).slice(2, 7)}`;
+      idMap.set(orig.id, newId);
+      return {
+        ...structuredClone(orig),
+        id: newId,
+        position: { x: orig.position.x + offset, y: orig.position.y + offset },
+      };
+    });
+
+    const newEdges: SystemEdge[] = clip.edges.map((orig) => {
+      const newId = `e-${Math.random().toString(36).slice(2, 8)}`;
+      const mappedSrc = orig.source ? idMap.get(orig.source) : undefined;
+      const mappedTgt = orig.target ? idMap.get(orig.target) : undefined;
+      return {
+        ...structuredClone(orig),
+        id: newId,
+        source: mappedSrc ?? orig.source,
+        target: mappedTgt ?? orig.target,
+        sourcePoint: orig.sourcePoint
+          ? { x: orig.sourcePoint.x + offset, y: orig.sourcePoint.y + offset }
+          : undefined,
+        targetPoint: orig.targetPoint
+          ? { x: orig.targetPoint.x + offset, y: orig.targetPoint.y + offset }
+          : undefined,
+      };
+    });
+
+    const nextNodes = [...state.nodes, ...newNodes];
+    const nextAnnotations = [...state.annotations, ...newAnnotations];
+    const nextEdges = [...state.edges, ...newEdges];
+    const simulation = runSimulation(nextNodes, nextEdges, state.scenario);
+
+    const pastedIds = [...newNodes.map((n) => n.id), ...newAnnotations.map((a) => a.id)];
+    const singleNode = newNodes.length === 1 && newAnnotations.length === 0 ? newNodes[0].id : null;
+    const singleAnn =
+      newAnnotations.length === 1 && newNodes.length === 0 ? newAnnotations[0].id : null;
+    const singleEdge =
+      pastedIds.length === 0 && newEdges.length === 1 ? newEdges[0].id : null;
+
+    set({
+      past: pushHistory(state.past, state.nodes, state.annotations, state.edges),
+      future: [],
+      nodes: nextNodes,
+      annotations: nextAnnotations,
+      edges: nextEdges,
+      simulation,
+      clipboard: { ...clip, pasteCount: nextPasteCount },
+      selectedIds: pastedIds,
+      selectedNodeId: singleNode,
+      selectedAnnotationId: singleAnn,
+      selectedEdgeId: singleEdge,
+      editingAnnotationId: null,
+      editingEdgeId: null,
+    });
+    persist(get());
+  },
+
+  duplicateSelectedItems: () => {
+    const s = get();
+    s.copySelectedItems();
+    get().pasteClipboard();
   },
 
   selectNode: (id) =>
@@ -440,6 +575,18 @@ export const useAppStore = create<AppState>((set, get) => ({
       type,
       label: plugin.meta.shortName,
       pattern: plugin.meta.defaultPattern,
+      accent:
+        type === 'server'
+          ? 'graphite'
+          : type === 'load_balancer'
+            ? 'teal'
+            : type === 'api_gateway'
+              ? 'violet'
+              : type === 'cache'
+                ? 'rose'
+                : type === 'database'
+                  ? 'amber'
+                  : 'sky',
       notes: '',
       showNoteOnCanvas: true,
       position: pos,
@@ -496,6 +643,13 @@ export const useAppStore = create<AppState>((set, get) => ({
     const nextNodes = state.nodes.map((n) => (n.id === id ? { ...n, pattern } : n));
     const simulation = runSimulation(nextNodes, state.edges, state.scenario);
     set({ nodes: nextNodes, simulation });
+    persist(get());
+  },
+
+  updateNodeAccent: (id, accent) => {
+    set((s) => ({
+      nodes: s.nodes.map((n) => (n.id === id ? { ...n, accent } : n)),
+    }));
     persist(get());
   },
 
@@ -566,11 +720,23 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   updateNodeConfig: (id, patch) => {
     const state = get();
+    const target = state.nodes.find((n) => n.id === id);
     const nextNodes = state.nodes.map((n) =>
       n.id === id ? { ...n, config: { ...n.config, ...patch } as ComponentConfig } : n
     );
-    const simulation = runSimulation(nextNodes, state.edges, state.scenario);
-    set({ nodes: nextNodes, simulation });
+    // If user directly sets Traffic Volume on Users, reset top-bar load multiplier back to 1×
+    // so typing 700,000 ALWAYS displays exact 700k instead of a hidden scaled number!
+    const nextScenario =
+      target?.type === 'traffic' && 'volume' in patch && state.scenario.trafficMultiplier !== 1
+        ? { ...state.scenario, trafficMultiplier: 1 }
+        : state.scenario;
+    // Automatically prune deleted/renamed URLs from arrows across the system while preserving Read/Write intent!
+    const nextEdges =
+      target?.type === 'traffic' && ('endpointsJson' in patch || 'readPercent' in patch)
+        ? pruneStaleEdgeRoutes(nextNodes, state.edges, state.nodes)
+        : state.edges;
+    const simulation = runSimulation(nextNodes, nextEdges, nextScenario);
+    set({ nodes: nextNodes, edges: nextEdges, scenario: nextScenario, simulation });
     persist(get());
   },
 
@@ -619,7 +785,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   removeNode: (id) => {
     const state = get();
     const nextNodes = state.nodes.filter((n) => n.id !== id);
-    const nextEdges = state.edges.filter((e) => e.source !== id && e.target !== id);
+    const remainingEdges = state.edges.filter((e) => e.source !== id && e.target !== id);
+    const nextEdges = pruneStaleEdgeRoutes(nextNodes, remainingEdges, state.nodes);
     const simulation = runSimulation(nextNodes, nextEdges, state.scenario);
     set({
       past: pushHistory(state.past, state.nodes, state.annotations, state.edges),

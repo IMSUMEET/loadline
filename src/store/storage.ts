@@ -6,7 +6,7 @@ export interface StorageAdapter {
   clear(): void;
 }
 
-const STORAGE_KEY = 'loadline.workspace.v7';
+const STORAGE_KEY = 'loadline.workspace.v8';
 
 export class LocalStorageAdapter implements StorageAdapter {
   load(): ProjectDocument | null {

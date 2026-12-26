@@ -19,6 +19,7 @@ import {
   TextFormatControls,
   V_ALIGN_CLASS,
 } from './TextFormatControls';
+import { buildDynamicCloudPath } from './cloudGeometry';
 
 export interface ShapeNodeData extends Record<string, unknown> {
   shapeVariant: ShapeVariant;
@@ -67,88 +68,6 @@ function buildRoundedPolygonPath(points: [number, number][], cornerRadius = 4): 
     else parts.push(`L ${p1x.toFixed(2)} ${p1y.toFixed(2)}`);
     parts.push(`Q ${curr[0].toFixed(2)} ${curr[1].toFixed(2)} ${p2x.toFixed(2)} ${p2y.toFixed(2)}`);
   }
-  parts.push('Z');
-  return parts.join(' ');
-}
-
-/**
- * Procedural ClickUp-style scalloped Cloud generator in exact 1:1 pixel coordinates!
- * Dynamically adds more balanced puffs as the cloud grows larger and uses fewer
- * crisp puffs when small — never stretches or flattens at any aspect ratio.
- */
-function buildDynamicCloudPath(w: number, h: number): string {
-  const minDim = Math.min(w, h);
-  const puffInset = Math.min(15, Math.max(7, minDim * 0.14));
-  const rx = Math.max(8, w / 2 - puffInset - 2);
-  const ry = Math.max(8, h / 2 - puffInset - 2);
-  const cx = w / 2;
-  const cy = h / 2;
-
-  // Oversample the base ellipse to walk exact equal arc-length intervals
-  const samples = 240;
-  const rawPts: [number, number][] = [];
-  const cumLen: number[] = [0];
-
-  for (let i = 0; i <= samples; i++) {
-    const theta = (i / samples) * Math.PI * 2;
-    const x = cx + Math.cos(theta) * rx;
-    const y = cy + Math.sin(theta) * ry;
-    rawPts.push([x, y]);
-    if (i > 0) {
-      const prev = rawPts[i - 1];
-      cumLen.push(cumLen[i - 1] + Math.hypot(x - prev[0], y - prev[1]));
-    }
-  }
-
-  const totalPerim = cumLen[samples];
-  // ~34px target puff width => ~6–8 puffs on small clouds, 10–14 on medium, 18–32+ on large clouds
-  const targetBumpPx = 34;
-  const numBumps = Math.max(6, Math.min(36, Math.round(totalPerim / targetBumpPx)));
-  const step = totalPerim / numBumps;
-
-  const knots: [number, number][] = [];
-  let sIdx = 0;
-  for (let k = 0; k < numBumps; k++) {
-    const targetDist = k * step;
-    while (sIdx < samples - 1 && cumLen[sIdx + 1] < targetDist) sIdx++;
-    const segLen = cumLen[sIdx + 1] - cumLen[sIdx] || 1;
-    const t = Math.max(0, Math.min(1, (targetDist - cumLen[sIdx]) / segLen));
-    const p0 = rawPts[sIdx];
-    const p1 = rawPts[sIdx + 1];
-    knots.push([p0[0] + (p1[0] - p0[0]) * t, p0[1] + (p1[1] - p0[1]) * t]);
-  }
-
-  const parts: string[] = [`M ${knots[0][0].toFixed(2)} ${knots[0][1].toFixed(2)}`];
-
-  for (let i = 0; i < numBumps; i++) {
-    const a = knots[i];
-    const b = knots[(i + 1) % numBumps];
-    const dx = b[0] - a[0];
-    const dy = b[1] - a[1];
-    const chord = Math.hypot(dx, dy) || 1;
-
-    // Outward normal pointing away from ellipse center
-    let nx = dy / chord;
-    let ny = -dx / chord;
-    const mx = (a[0] + b[0]) / 2;
-    const my = (a[1] + b[1]) / 2;
-    if (nx * (mx - cx) + ny * (my - cy) < 0) {
-      nx = -nx;
-      ny = -ny;
-    }
-
-    // Lush plump puff height proportional to chord, capped to stay inside bounding box
-    const puffH = Math.min(puffInset * 1.15, chord * 0.48);
-    const c1x = a[0] + dx * 0.12 + nx * puffH;
-    const c1y = a[1] + dy * 0.12 + ny * puffH;
-    const c2x = b[0] - dx * 0.12 + nx * puffH;
-    const c2y = b[1] - dy * 0.12 + ny * puffH;
-
-    parts.push(
-      `C ${c1x.toFixed(2)} ${c1y.toFixed(2)}, ${c2x.toFixed(2)} ${c2y.toFixed(2)}, ${b[0].toFixed(2)} ${b[1].toFixed(2)}`
-    );
-  }
-
   parts.push('Z');
   return parts.join(' ');
 }

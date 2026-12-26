@@ -133,7 +133,7 @@ export function computeOverloadOutcome(
   utilizationPct: number
 ): { passRatio: number; droppedRps: number; isCrashed: boolean } {
   if (incomingRps <= 0) return { passRatio: 1, droppedRps: 0, isCrashed: false };
-  if (utilizationPct <= 100) return { passRatio: 1, droppedRps: 0, isCrashed: false };
+  if (utilizationPct <= 100.001) return { passRatio: 1, droppedRps: 0, isCrashed: false };
   if (utilizationPct <= 110) {
     const safeCapRatio = Math.min(1, 95 / utilizationPct);
     return {

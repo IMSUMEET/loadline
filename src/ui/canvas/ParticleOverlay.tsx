@@ -5,41 +5,45 @@ import { useAppStore } from '../../store/useAppStore';
 interface Particle {
   distancePx: number; // Position in flow-space pixels along the SVG curve (guarantees true velocity proportionality!)
   kind: 'read' | 'write' | 'drop';
+  color: string;
   radius: number;
 }
 
 const COLORS = {
-  read: '#0284c7', // Crisp sky blue for reads
-  write: '#ea580c', // Vibrant orange for writes
-  drop: '#e11d48', // Crimson red for crashed/dropped
+  read: '#0284c7', // Crisp Ocean Blue for reads
+  write: '#10b981', // Vibrant Emerald Green for writes (maximum RGB contrast vs Blue Reads & Red Drops!)
+  drop: '#ef4444', // Bright Crimson Red (+ X mark) for crashed/dropped packets
 };
 
 /**
- * Strictly monotonic velocity curve (in flow-space pixels/sec) from traffic rate (req/min).
- * Guarantees higher traffic ALWAYS moves visibly faster than lower traffic regardless of edge length!
+ * Strictly monotonic velocity curve (in flow-space pixels/sec) scaled relative to the live canvas's peak flow!
+ * Guarantees that at ANY scale (600/min or 7.0M/min), a 20% cache-miss or 1% write arrow
+ * visibly glides much slower & calmer than a 100% traffic ingress arrow!
  */
-function computeFlowSpeedPxPerSec(totalRps: number, isFailed: boolean): number {
-  const rpm = totalRps * 60;
-  // Smooth log-power curve:
-  //   600/min  (10/s)  -> ~46 px/s
-  //  11.5k/min (191/s) -> ~118 px/s
-  //  48.6k/min (810/s) -> ~198 px/s
-  // 180k/min  (3k/s)   -> ~285 px/s
-  // 600k/min  (10k/s)  -> ~365 px/s
-  const normalSpeed = 24 + Math.min(360, Math.pow(Math.max(0, rpm), 0.36) * 4.1);
-  // If edge is hitting a crashed/failed component, traffic visually stalls/chokes!
-  return isFailed ? Math.min(55, normalSpeed * 0.25) : normalSpeed;
+function computeFlowSpeedPxPerSec(
+  totalRps: number,
+  maxSystemRps: number,
+  isFailed: boolean
+): number {
+  const rel = Math.max(0, Math.min(1, totalRps / Math.max(0.01, maxSystemRps)));
+  // Smooth power curve across the active system's dynamic range:
+  //   rel = 0.01 (1% writes)       -> ~64 px/s (calm trickle)
+  //   rel = 0.10 (10% cache miss)  -> ~120 px/s (light sparse flow)
+  //   rel = 0.50 (50% read branch) -> ~218 px/s (brisk stream)
+  //   rel = 1.00 (100% ingress)    -> ~305 px/s (fast full stream)
+  const normalSpeed = 42 + Math.pow(rel, 0.52) * 263;
+  return isFailed ? Math.min(52, normalSpeed * 0.25) : normalSpeed;
 }
 
 /**
- * Computes particle spacing (in flow-space pixels) inversely related to traffic rate:
- * Higher traffic = denser stream + faster particles.
+ * Computes particle spacing (in flow-space pixels) inversely proportional to relative system flow:
+ * - 100% ingress (rel = 1.0) -> tight ~42px spacing (dense stream)
+ * - 20% cache miss (rel = 0.1) -> wide ~148px spacing (few sparse dots!)
+ * - 1% writes (rel = 0.01) -> wide ~230px spacing (1–2 occasional dots!)
  */
-function computeSpacingPx(totalRps: number): number {
-  const rpm = totalRps * 60;
-  const logRpm = Math.log10(Math.max(10, rpm));
-  // 100/min -> ~115px apart; 10k/min -> ~72px apart; 1M/min -> ~42px apart
-  return Math.max(38, Math.min(130, 145 - logRpm * 17));
+function computeSpacingPx(totalRps: number, maxSystemRps: number): number {
+  const rel = Math.max(0, Math.min(1, totalRps / Math.max(0.01, maxSystemRps)));
+  return Math.max(40, Math.min(240, 240 - Math.pow(rel, 0.45) * 198));
 }
 
 /**
@@ -98,6 +102,13 @@ export function ParticleOverlay({
         const pathEls = container.querySelectorAll<SVGPathElement>('path[data-loadline-edge]');
         const activeIds = new Set<string>();
 
+        // Peak active flow on the canvas anchors relative visual speed & density!
+        let maxSystemRps = 0;
+        for (const f of Object.values(edgeFlows)) {
+          if (f && f.totalRps > maxSystemRps) maxSystemRps = f.totalRps;
+        }
+        if (maxSystemRps <= 0.01) maxSystemRps = 1;
+
         for (const pathEl of pathEls) {
           const edgeId = pathEl.dataset.loadlineEdge;
           if (!edgeId) continue;
@@ -109,9 +120,9 @@ export function ParticleOverlay({
           if (totalLen < 4) continue;
 
           const isFailed = flow.status === 'failed';
-          const speedPxPerSec = computeFlowSpeedPxPerSec(flow.totalRps, isFailed);
-          const spacingPx = computeSpacingPx(flow.totalRps);
-          const desiredCount = Math.max(1, Math.min(18, Math.round(totalLen / spacingPx)));
+          const speedPxPerSec = computeFlowSpeedPxPerSec(flow.totalRps, maxSystemRps, isFailed);
+          const spacingPx = computeSpacingPx(flow.totalRps, maxSystemRps);
+          const desiredCount = Math.max(1, Math.min(16, Math.round(totalLen / spacingPx)));
 
           let list = particlesByEdge.get(edgeId);
           if (!list) {
@@ -125,20 +136,45 @@ export function ParticleOverlay({
             : flow.totalRps > 0
               ? flow.droppedRps / flow.totalRps
               : 0;
+          const activeRoutes = flow.routes && flow.routes.length > 0 ? flow.routes : null;
+          const routeTotalRps = activeRoutes
+            ? activeRoutes.reduce((s, r) => s + Math.max(0, r.rps), 0)
+            : 0;
+
+          const pickParticleStyle = (roll: number): { kind: Particle['kind']; color: string } => {
+            if (dropRatio > 0.05 && roll < dropRatio) {
+              return { kind: 'drop', color: COLORS.drop };
+            }
+            if (activeRoutes && routeTotalRps > 0.01) {
+              let target = roll * routeTotalRps;
+              for (const rt of activeRoutes) {
+                target -= Math.max(0, rt.rps);
+                if (target <= 0) {
+                  return {
+                    kind: rt.isWrite ? 'write' : 'read',
+                    color: rt.color ?? (rt.isWrite ? COLORS.write : COLORS.read),
+                  };
+                }
+              }
+              const last = activeRoutes[activeRoutes.length - 1];
+              return {
+                kind: last.isWrite ? 'write' : 'read',
+                color: last.color ?? (last.isWrite ? COLORS.write : COLORS.read),
+              };
+            }
+            const k: Particle['kind'] = roll < readRatio ? 'read' : 'write';
+            return { kind: k, color: COLORS[k] };
+          };
 
           while (list.length < desiredCount) {
             const idx = list.length;
             const roll = (idx * 0.37) % 1;
-            const kind: Particle['kind'] =
-              dropRatio > 0.05 && roll < dropRatio
-                ? 'drop'
-                : roll < readRatio
-                  ? 'read'
-                  : 'write';
+            const picked = pickParticleStyle(roll);
             list.push({
               distancePx: (idx / desiredCount) * totalLen,
-              kind,
-              radius: kind === 'drop' ? 3.8 : 3.2,
+              kind: picked.kind,
+              color: picked.color,
+              radius: picked.kind === 'drop' ? 3.8 : 3.2,
             });
           }
           if (list.length > desiredCount) {
@@ -153,15 +189,14 @@ export function ParticleOverlay({
             const maxTravel = isFailed ? totalLen * 0.92 : totalLen;
             if (p.distancePx >= maxTravel) {
               p.distancePx = p.distancePx % Math.max(1, maxTravel);
-              const r = Math.random();
-              p.kind =
-                dropRatio > 0.05 && r < dropRatio
-                  ? 'drop'
-                  : r < readRatio
-                    ? 'read'
-                    : 'write';
+              const picked = pickParticleStyle(Math.random());
+              p.kind = picked.kind;
+              p.color = picked.color;
+              p.radius = picked.kind === 'drop' ? 3.8 : 3.2;
             } else if (isFailed) {
               p.kind = 'drop';
+              p.color = COLORS.drop;
+              p.radius = 3.8;
             }
 
             const clampedDist = Math.min(totalLen, Math.max(0, p.distancePx));
@@ -174,7 +209,7 @@ export function ParticleOverlay({
             }
 
             const rad = Math.max(2.2, Math.min(5, p.radius * Math.sqrt(vp.zoom)));
-            const color = COLORS[p.kind];
+            const color = p.color || COLORS[p.kind];
 
             // Outer halo
             ctx.beginPath();
@@ -188,11 +223,25 @@ export function ParticleOverlay({
             ctx.fillStyle = color;
             ctx.fill();
 
-            // Specular highlight
-            ctx.beginPath();
-            ctx.arc(sx - rad * 0.28, sy - rad * 0.28, rad * 0.3, 0, Math.PI * 2);
-            ctx.fillStyle = '#ffffffcc';
-            ctx.fill();
+            if (p.kind === 'drop') {
+              // Crisp white X inside dropped red packets so drops are 100% unmistakable!
+              const xr = rad * 0.52;
+              ctx.beginPath();
+              ctx.moveTo(sx - xr, sy - xr);
+              ctx.lineTo(sx + xr, sy + xr);
+              ctx.moveTo(sx + xr, sy - xr);
+              ctx.lineTo(sx - xr, sy + xr);
+              ctx.strokeStyle = '#ffffff';
+              ctx.lineWidth = Math.max(1.2, rad * 0.34);
+              ctx.lineCap = 'round';
+              ctx.stroke();
+            } else {
+              // Specular highlight
+              ctx.beginPath();
+              ctx.arc(sx - rad * 0.28, sy - rad * 0.28, rad * 0.3, 0, Math.PI * 2);
+              ctx.fillStyle = '#ffffffcc';
+              ctx.fill();
+            }
           }
         }
 

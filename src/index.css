@@ -148,6 +148,17 @@
   box-shadow: none !important;
 }
 
+/* Hide native hover-only number spinners so our always-visible tactile +/- steppers look crisp */
+input[type='number'].loadline-no-spin::-webkit-inner-spin-button,
+input[type='number'].loadline-no-spin::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+input[type='number'].loadline-no-spin {
+  -moz-appearance: textfield;
+}
+
 /* Custom thin scrollbars only for sidebars/notebook (never on canvas cards/shapes!) */
 ::-webkit-scrollbar {
   width: 6px;

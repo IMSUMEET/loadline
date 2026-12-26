@@ -9,6 +9,9 @@ export interface CategoryMeta {
 
 export const COMPONENT_CATEGORIES: CategoryMeta[] = [
   { id: 'traffic', label: 'Traffic & Users', accent: '#0284c7' },
+  { id: 'network', label: 'Routing & Edge', accent: '#0d9488' },
+  { id: 'compute', label: 'Compute & Servers', accent: '#0f766e' },
+  { id: 'storage', label: 'Databases & Storage', accent: '#d97706' },
 ];
 
 /**

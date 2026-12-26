@@ -20,6 +20,7 @@ import { FreeArrowLayer } from './edges/FreeArrowLayer';
 import { isPointInsideNode } from './edges/floatingEdgeMath';
 import { EdgeToolbar } from './edges/EdgeToolbar';
 import { ParticleOverlay } from './canvas/ParticleOverlay';
+import { ComponentPalette } from './ComponentPalette';
 import { StatusPill } from './StatusPill';
 import { WhiteboardDock } from './WhiteboardDock';
 
@@ -117,11 +118,13 @@ export function CanvasWorkspace({
       id: n.id,
       type: 'systemComponent',
       position: n.position,
+      width: 196,
       selected: selectedIdSet.has(n.id),
       data: {
         componentType: n.type,
         label: n.label,
         pattern: n.pattern,
+        accent: n.accent,
         notes: n.notes,
         showNoteOnCanvas: n.showNoteOnCanvas,
         config: n.config,
@@ -224,9 +227,14 @@ export function CanvasWorkspace({
       for (let i = allNodes.length - 1; i >= 0; i--) {
         const n = allNodes[i];
         if (n.id === excludeId) continue;
-        if (isPointInsideNode(flowPt, n, 4)) {
-          const w = n.measured?.width ?? (typeof n.width === 'number' ? n.width : 252);
-          const h = n.measured?.height ?? (typeof n.height === 'number' ? n.height : 120);
+        const pad = n.type === 'systemComponent' ? 14 : 4;
+        if (isPointInsideNode(flowPt, n, pad)) {
+          const w =
+            n.measured?.width ??
+            (typeof n.width === 'number' ? n.width : n.type === 'systemComponent' ? 196 : 160);
+          const h =
+            n.measured?.height ??
+            (typeof n.height === 'number' ? n.height : n.type === 'systemComponent' ? 170 : 110);
           const rx = Math.min(1, Math.max(0, (flowPt.x - n.position.x) / (w || 1)));
           const ry = Math.min(1, Math.max(0, (flowPt.y - n.position.y) / (h || 1)));
           return { nodeId: n.id, anchor: { rx, ry }, flowPt };
@@ -413,7 +421,7 @@ export function CanvasWorkspace({
       const compType = event.dataTransfer.getData('application/loadline-component') as ComponentType;
       if (!compType) return;
       const position = screenToFlowPosition({ x: event.clientX, y: event.clientY });
-      addNode(compType, { x: position.x - 126, y: position.y - 55 });
+      addNode(compType, { x: position.x - 98, y: position.y - 68 });
     },
     [screenToFlowPosition, addNode]
   );
@@ -512,7 +520,10 @@ export function CanvasWorkspace({
         onNodesChange={onNodesChange}
         onDragOver={onDragOver}
         onDrop={onDrop}
-        onPaneClick={clearSelection}
+        onPaneClick={() => {
+          clearSelection();
+          if (useAppStore.getState().paletteOpen) useAppStore.getState().togglePalette();
+        }}
         fitView
         fitViewOptions={{ padding: 0.28, maxZoom: 1.05 }}
         minZoom={0.25}
@@ -638,6 +649,7 @@ export function CanvasWorkspace({
         </div>
       )}
 
+      <ComponentPalette containerRef={containerRef} />
       <EdgeToolbar />
       <StatusPill />
       <WhiteboardDock />

@@ -1,5 +1,13 @@
 import { Position, type Node } from '@xyflow/react';
-import type { RelativeAnchor, ShapeVariant } from '../../engine';
+import {
+  resolveCacheSpecs,
+  resolveDatabaseSpecs,
+  resolveServerHardware,
+  type ComponentConfig,
+  type RelativeAnchor,
+  type ShapeVariant,
+} from '../../engine';
+import { sampleDynamicCloudPolygon } from '../nodes/cloudGeometry';
 
 export interface Point {
   x: number;
@@ -50,23 +58,7 @@ function getShapePolygon(pos: Point, w: number, h: number, variant: ShapeVariant
     ];
   }
   if (variant === 'cloud') {
-    const normCloud: [number, number][] = [
-      [0.27, 0.85],
-      [0.75, 0.85],
-      [0.91, 0.78],
-      [0.96, 0.58],
-      [0.88, 0.37],
-      [0.79, 0.33],
-      [0.72, 0.14],
-      [0.54, 0.07],
-      [0.37, 0.15],
-      [0.3, 0.32],
-      [0.16, 0.33],
-      [0.06, 0.48],
-      [0.05, 0.65],
-      [0.14, 0.8],
-    ];
-    return normCloud.map(([nx, ny]) => ({ x: pos.x + nx * w, y: pos.y + ny * h }));
+    return sampleDynamicCloudPolygon(w, h, pos.x, pos.y, 6);
   }
   return [
     { x: pos.x, y: pos.y },
@@ -90,14 +82,143 @@ function pointInPolygon(pt: Point, poly: Point[]): boolean {
 }
 
 function getNodeBox(node: Node) {
-  const w = node.measured?.width ?? (typeof node.width === 'number' ? node.width : 252);
-  const h = node.measured?.height ?? (typeof node.height === 'number' ? node.height : 120);
+  const defaultW = node.type === 'systemComponent' ? 196 : 160;
+  const defaultH = node.type === 'systemComponent' ? 170 : 110;
+  const w = node.measured?.width ?? (typeof node.width === 'number' ? node.width : defaultW);
+  const h = node.measured?.height ?? (typeof node.height === 'number' ? node.height : defaultH);
   const pos = node.position;
   const variant: ShapeVariant =
     node.type === 'shapeNode'
       ? ((node.data as { shapeVariant?: ShapeVariant })?.shapeVariant ?? 'rounded')
       : 'rounded';
   return { w, h, pos, variant };
+}
+
+/**
+ * Exact 1:1 pixel hull of our 148×112 (viewBox 156×118 -> scale 0.9487) 2.5D isometric art
+ * centered at the top of every 196px-wide SystemComponentNode.
+ * Guarantees ZERO arrow overlap AND ZERO awkward gap on Users, Load Balancer, and Server!
+ */
+function getIsometricComponentHull(
+  node: Node,
+  pos: Point,
+  w: number
+): { poly: Point[]; center: Point } {
+  const s = 148 / 156; // Exact SVG-to-CSS pixel ratio
+  const cx = pos.x + w / 2;
+  const artTop = pos.y + 6; // Matches pt-1.5 (6px) in SystemComponentNode
+  const data = node.data as { componentType?: string; config?: ComponentConfig };
+  const compType = data?.componentType;
+
+  // Map SVG (svgX, svgY) directly into exact canvas flow coordinates!
+  const pt = (svgX: number, svgY: number): Point => ({
+    x: cx + (svgX - 78) * s,
+    y: artTop + svgY * s,
+  });
+
+  // API Gateway upright 2.5D sculpted gatehouse silhouette (tight 1:1 hull!)
+  if (compType === 'api_gateway') {
+    const poly: Point[] = [
+      pt(50, 11),
+      pt(122, 11),
+      pt(122, 93),
+      pt(111, 103),
+      pt(33, 103),
+      pt(33, 20),
+    ];
+    return { poly, center: pt(78, 58) };
+  }
+
+  // Load Balancer 2.5D precision balance scale silhouette (tight 1:1 hull — zero overlap, zero gap!)
+  if (compType === 'load_balancer') {
+    const poly: Point[] = [
+      pt(78, 17),
+      pt(133, 28),
+      pt(147, 64),
+      pt(147, 71),
+      pt(111, 92),
+      pt(78, 108),
+      pt(45, 92),
+      pt(9, 71),
+      pt(9, 64),
+      pt(23, 28),
+    ];
+    return { poly, center: pt(78, 60) };
+  }
+
+  // Redis Cache 2.5D stacked isometric diamond wafer hull (adapts dynamically to S..MAX wafer count!)
+  if (compType === 'cache') {
+    const specs = resolveCacheSpecs(data?.config);
+    const cxSvg = 78;
+    const rx = 44;
+    const ry = 21;
+    const slabThick = 10.5;
+    const gapY = 14;
+    const bottomCenterY = 82;
+    const topCenterY = bottomCenterY - (specs.sizeMeta.waferCount - 1) * gapY;
+    const poly: Point[] = [
+      pt(cxSvg, topCenterY - ry),
+      pt(cxSvg + rx, topCenterY),
+      pt(cxSvg + rx, bottomCenterY + slabThick),
+      pt(cxSvg, bottomCenterY + ry + slabThick),
+      pt(cxSvg - rx, bottomCenterY + slabThick),
+      pt(cxSvg - rx, topCenterY),
+    ];
+    return { poly, center: pt(cxSvg, (topCenterY + bottomCenterY) / 2) };
+  }
+
+  // Database 2.5D stacked cylindrical drum (adapts dynamically to S / M / L / XL / MAX height!)
+  if (compType === 'database') {
+    const specs = resolveDatabaseSpecs(data?.config);
+    const cxSvg = 78;
+    const rx = 39;
+    const ry = 14.5;
+    const bottomY = 92;
+    const topY = bottomY - specs.sizeMeta.stackHeight;
+    const poly: Point[] = [
+      pt(cxSvg, topY - ry),
+      pt(cxSvg + rx * 0.72, topY - ry * 0.68),
+      pt(cxSvg + rx, topY),
+      pt(cxSvg + rx, bottomY),
+      pt(cxSvg + rx * 0.72, bottomY + ry * 0.68),
+      pt(cxSvg, bottomY + ry),
+      pt(cxSvg - rx * 0.72, bottomY + ry * 0.68),
+      pt(cxSvg - rx, bottomY),
+      pt(cxSvg - rx, topY),
+      pt(cxSvg - rx * 0.72, topY - ry * 0.68),
+    ];
+    return { poly, center: pt(cxSvg, (topY + bottomY) / 2) };
+  }
+
+  // Server 2.5D rack tower (adapts dynamically to S / M / L / XL / MAX tower height!)
+  if (compType === 'server') {
+    const hw = resolveServerHardware(data?.config);
+    const floorY = 108;
+    const depthY = 19.5;
+    const topY = floorY - hw.towerHeight - depthY * 2;
+    const poly: Point[] = [
+      pt(78, topY),
+      pt(118, topY + depthY),
+      pt(118, floorY - depthY),
+      pt(78, floorY),
+      pt(38, floorY - depthY),
+      pt(38, topY + depthY),
+    ];
+    return { poly, center: pt(78, (topY + floorY) / 2) };
+  }
+
+  // Users 2.5D isometric pedestal (x: 20..136, y: 18..108)
+  const poly: Point[] = [
+    pt(78, 18),
+    pt(115, 38),
+    pt(137, 70),
+    pt(137, 80),
+    pt(78, 108),
+    pt(19, 80),
+    pt(19, 70),
+    pt(41, 38),
+  ];
+  return { poly, center: pt(78, 66) };
 }
 
 function resolveHookedBoundary(
@@ -109,6 +230,31 @@ function resolveHookedBoundary(
   const { w, h, pos, variant } = getNodeBox(node);
   const rx = Math.min(1, Math.max(0, relAnchor?.rx ?? 0.5));
   const ry = Math.min(1, Math.max(0, relAnchor?.ry ?? 0.5));
+
+  // For 2.5D System Components, hug the exact sculpted isometric hull tightly!
+  if (node.type === 'systemComponent') {
+    const { poly, center } = getIsometricComponentHull(node, pos, w);
+    const isDefaultCenter = Math.hypot(rx - 0.5, ry - 0.5) < 0.14;
+    const rawAnchor: Point = isDefaultCenter
+      ? center
+      : { x: pos.x + rx * w, y: pos.y + ry * h };
+
+    // Keep the effective origin inside the 2.5D sculpture hull if user dropped near/outside it
+    const anchor = pointInPolygon(rawAnchor, poly) ? rawAnchor : center;
+    const dx = aimPoint.x - anchor.x;
+    const dy = aimPoint.y - anchor.y;
+    const len = Math.hypot(dx, dy);
+    const dir = len > 1e-4 ? { x: dx / len, y: dy / len } : { x: 1, y: 0 };
+
+    const hit = rayPolygonIntersect(anchor, dir, poly) ?? anchor;
+    const boundary: Point = {
+      x: hit.x + dir.x * paddingPx,
+      y: hit.y + dir.y * paddingPx,
+    };
+    const posSide = directionToPos(anchor, aimPoint);
+    const guideDist = Math.hypot(hit.x - anchor.x, hit.y - anchor.y);
+    return { anchor, boundary, posSide, hasInteriorGuide: guideDist > 4 };
+  }
 
   const anchor: Point = {
     x: pos.x + rx * w,
@@ -123,7 +269,7 @@ function resolveHookedBoundary(
   let hit: Point = anchor;
   let insideShape = false;
 
-  if (variant === 'circle' || variant === 'cloud') {
+  if (variant === 'circle') {
     const cx = pos.x + w / 2;
     const cy = pos.y + h / 2;
     const erx = Math.max(1, w / 2);
@@ -195,7 +341,7 @@ export function isPointInsideNode(pt: Point, node: Node, pad = 0): boolean {
     return false;
   }
 
-  if (variant === 'circle' || variant === 'cloud') {
+  if (variant === 'circle') {
     const cx = pos.x + w / 2;
     const cy = pos.y + h / 2;
     const rx = Math.max(1, w / 2 + pad);
@@ -205,7 +351,7 @@ export function isPointInsideNode(pt: Point, node: Node, pad = 0): boolean {
     return nx * nx + ny * ny <= 1;
   }
 
-  if (variant === 'diamond' || variant === 'triangle') {
+  if (variant === 'diamond' || variant === 'triangle' || variant === 'cloud') {
     const poly = getShapePolygon(
       { x: pos.x - pad, y: pos.y - pad },
       w + pad * 2,
@@ -255,6 +401,9 @@ export function resolveArrowEndpoints(params: {
   const rawSrc: Point | null = sourceNode
     ? (() => {
         const b = getNodeBox(sourceNode);
+        if (sourceNode.type === 'systemComponent') {
+          return getIsometricComponentHull(sourceNode, b.pos, b.w).center;
+        }
         return {
           x: b.pos.x + (sourceAnchor?.rx ?? 0.5) * b.w,
           y: b.pos.y + (sourceAnchor?.ry ?? 0.5) * b.h,
@@ -265,6 +414,9 @@ export function resolveArrowEndpoints(params: {
   const rawTgt: Point | null = targetNode
     ? (() => {
         const b = getNodeBox(targetNode);
+        if (targetNode.type === 'systemComponent') {
+          return getIsometricComponentHull(targetNode, b.pos, b.w).center;
+        }
         return {
           x: b.pos.x + (targetAnchor?.rx ?? 0.5) * b.w,
           y: b.pos.y + (targetAnchor?.ry ?? 0.5) * b.h,
