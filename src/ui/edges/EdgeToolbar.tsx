@@ -126,11 +126,9 @@ export function EdgeToolbar() {
       : [...currentSelectedPaths, norm];
 
     if (nextPaths.length === 0) return; // Keep at least 1 route selected
-    if (nextPaths.length >= systemRoutes.length) {
-      updateEdge(edge.id, { trafficFilter: 'all', routePath: '' });
-    } else {
-      updateEdge(edge.id, { trafficFilter: 'all', routePath: nextPaths.join(', ') });
-    }
+    // Keep explicit URL lists explicit (only clicking "Select All" sets catch-all All)
+    // so newly added URLs like /notifications are strictly flagged as 404 unrouted!
+    updateEdge(edge.id, { trafficFilter: 'all', routePath: nextPaths.join(', ') });
   };
 
   // Compact trigger button label & color

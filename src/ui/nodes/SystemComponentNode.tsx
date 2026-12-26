@@ -161,27 +161,39 @@ export const SystemComponentNode = memo(function SystemComponentNode({
             {nodeData.label}
           </h3>
           <p className="text-[10.5px] font-medium text-slate-500 mt-0.5 break-words">
-            {nodeData.componentType === 'load_balancer'
-              ? getLbAlgorithmMeta(nodeData.config.algorithm).shortLabel
-              : nodeData.componentType === 'api_gateway'
-                ? (metrics?.shedRps ?? 0) > 0.01
-                  ? '429 Rate Limiting'
-                  : `URL Router · ${resolveApiGatewaySpecs(nodeData.config).tierMeta.label}`
-                : nodeData.componentType === 'cache'
-                  ? (() => {
-                      const c = resolveCacheSpecs(nodeData.config);
-                      return `${c.strategyMeta.label} · ${Math.round(c.effectiveHitRate * 100)}% Hit`;
-                    })()
-                : nodeData.componentType === 'database'
-                  ? (() => {
-                      const db = resolveDatabaseSpecs(nodeData.config);
-                      return pattern && pattern !== 'Primary DB'
-                        ? `${db.engineMeta.label} · ${pattern}`
-                        : db.engineMeta.subtitle;
-                    })()
-                  : nodeData.componentType === 'traffic' && trafficSummary?.isCustom
-                    ? `${trafficSummary.endpoints.length} URL Endpoints`
-                    : pattern}
+            {(metrics?.unroutedRoutes?.length ?? 0) > 0 ? (
+              <span className="font-semibold text-rose-600">
+                404 Dropping{' '}
+                {metrics!.unroutedRoutes!
+                  .slice(0, 2)
+                  .map((r) => r.path)
+                  .join(', ')}
+              </span>
+            ) : nodeData.componentType === 'load_balancer' ? (
+              getLbAlgorithmMeta(nodeData.config.algorithm).shortLabel
+            ) : nodeData.componentType === 'api_gateway' ? (
+              (metrics?.shedRps ?? 0) > 0.01 ? (
+                '429 Rate Limiting'
+              ) : (
+                `URL Router · ${resolveApiGatewaySpecs(nodeData.config).tierMeta.label}`
+              )
+            ) : nodeData.componentType === 'cache' ? (
+              (() => {
+                const c = resolveCacheSpecs(nodeData.config);
+                return `${c.strategyMeta.label} · ${Math.round(c.effectiveHitRate * 100)}% Hit`;
+              })()
+            ) : nodeData.componentType === 'database' ? (
+              (() => {
+                const db = resolveDatabaseSpecs(nodeData.config);
+                return pattern && pattern !== 'Primary DB'
+                  ? `${db.engineMeta.label} · ${pattern}`
+                  : db.engineMeta.subtitle;
+              })()
+            ) : nodeData.componentType === 'traffic' && trafficSummary?.isCustom ? (
+              `${trafficSummary.endpoints.length} URL Endpoints`
+            ) : (
+              pattern
+            )}
           </p>
         </div>
 
@@ -193,7 +205,7 @@ export const SystemComponentNode = memo(function SystemComponentNode({
           <div className="relative z-10 mt-2 w-[156px] flex flex-col items-center gap-1.5">
             <div
               className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/95 border shadow-2xs text-[11px] font-mono-num font-bold ${
-                status === 'failed'
+                status === 'failed' || status === 'critical' || (metrics?.droppedRps ?? 0) > 0.01
                   ? 'border-rose-400 text-rose-700'
                   : selected
                     ? 'border-blue-500 text-slate-800'

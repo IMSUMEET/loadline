@@ -1537,8 +1537,9 @@ function ApiGatewayConfigView({
                   ? existing.filter((p) => p.toLowerCase() !== path.toLowerCase())
                   : [...existing.filter((p) => p !== '*' && p !== '/*'), path];
 
-                // If none selected or every system route is selected -> clean catch-all ('')
-                if (next.length === 0 || (routeEntries.length > 0 && next.length >= routeEntries.length && customWildcards.length === 0)) {
+                // Keep explicit URL lists explicit (never silently turn them into catch-all All,
+                // so newly added URLs like /notifications are strictly flagged as 404 unrouted!).
+                if (next.length === 0) {
                   updateEdge(edge.id, { routePath: '', trafficFilter: 'all' });
                 } else {
                   updateEdge(edge.id, { routePath: next.join(', '), trafficFilter: 'all' });
